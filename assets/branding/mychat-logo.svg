@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-labelledby="title description">
+  <title id="title">MyChat</title>
+  <desc id="description">Due bolle di conversazione collegate, turchese e bianche su fondo blu notte.</desc>
+  <rect x="2" y="2" width="104" height="104" rx="26" fill="#0B1220"/>
+  <path d="M20 27C20 21.5 24.5 17 30 17H53C58.5 17 63 21.5 63 27V43C63 48.5 58.5 53 53 53H43L31 63V53H30C24.5 53 20 48.5 20 43Z" fill="#2DD4BF"/>
+  <path d="M45 47C45 41.5 49.5 37 55 37H80C85.5 37 90 41.5 90 47V63C90 68.5 85.5 73 80 73H78V84L65 73H55C49.5 73 45 68.5 45 63Z" fill="#F8FAFC"/>
+  <path d="M29 31H46M29 40H39" fill="none" stroke="#0B1220" stroke-width="4" stroke-linecap="round"/>
+  <path d="M56 52H78M56 61H71" fill="none" stroke="#0B1220" stroke-width="4" stroke-linecap="round"/>
+</svg>

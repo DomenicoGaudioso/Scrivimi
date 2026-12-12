@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import io.github.domenicogaudioso.mychat.R
 import io.github.domenicogaudioso.mychat.p2p.tor.TorController
 import io.github.domenicogaudioso.mychat.p2p.tor.TorStatus
 import java.util.concurrent.Executors
@@ -23,7 +24,7 @@ class MyChatNetworkService : Service() {
         val notification = Notification.Builder(this, "network")
             .setContentTitle("MyChat")
             .setContentText("Connessione sicura in preparazione")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_mychat_mark)
             .setOngoing(true)
             .build()
         startForeground(NOTIFICATION_ID, notification)
