@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.protobuf)
 }
 
 android {
@@ -14,4 +15,16 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { testImplementation(libs.junit) }
+dependencies {
+    implementation(libs.protobuf.javalite)
+    testImplementation(libs.junit)
+}
+
+protobuf {
+    protoc { artifact = libs.protobuf.protoc.get().toString() }
+    generateProtoTasks {
+        all().forEach { task ->
+            task.builtins.create("java") { option("lite") }
+        }
+    }
+}

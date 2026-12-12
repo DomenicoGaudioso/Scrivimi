@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package mychat.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.domenicogaudioso.mychat.protocol.proto";
+option java_outer_classname = "MembershipProto";
+
+enum GroupOperationType {
+  GROUP_UNKNOWN = 0;
+  GROUP_CREATE = 1;
+  GROUP_INVITE = 2;
+  GROUP_ACCEPT = 3;
+  GROUP_LEAVE = 4;
+  GROUP_REMOVE = 5;
+  GROUP_RENAME = 6;
+}
+
+message GroupOperationContent {
+  GroupOperationType operation = 1;
+  string group_id = 2;
+  string owner_device_id = 3;
+  repeated string member_device_ids = 4;
+  optional string title = 5;
+  bytes owner_signature = 6;
+}

@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package mychat.v1;
+
+option java_multiple_files = true;
+option java_package = "io.github.domenicogaudioso.mychat.protocol.proto";
+option java_outer_classname = "EnvelopeProto";
+
+enum ContentType {
+  UNKNOWN = 0;
+  TEXT = 1;
+  IMAGE = 2;
+  CONTACT_REQUEST = 3;
+  DELIVERY_RECEIPT = 4;
+  PROFILE_UPDATE = 5;
+  GROUP_OPERATION = 6;
+}
+
+message AttachmentReference {
+  string file_id = 1;
+  bytes sha256 = 2;
+  uint32 chunk_count = 3;
+}
+
+message Envelope {
+  uint32 version = 1;
+  string id = 2;
+  string conversation_id = 3;
+  string sender_device_id = 4;
+  int64 sender_sequence = 5;
+  int64 lamport = 6;
+  int64 declared_timestamp = 7;
+  ContentType content_type = 8;
+  bytes ciphertext = 9;
+  optional AttachmentReference attachment = 10;
+}
