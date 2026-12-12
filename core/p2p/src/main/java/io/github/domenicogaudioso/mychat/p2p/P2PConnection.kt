@@ -6,7 +6,6 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 import java.security.PublicKey
-import java.security.Signature
 import java.time.Instant
 
 data class SignedDescriptor(
@@ -33,7 +32,7 @@ class SecurePeerConnection internal constructor(
 
 class P2PConnection(private val tor: TorStatus) {
     fun connect(descriptor: SignedDescriptor, identity: TransportIdentity): SecurePeerConnection {
-        val signature = Signature.getInstance("Ed25519")
+        val signature = TransportCrypto.signature()
         signature.initVerify(descriptor.publicKey)
         signature.update("${descriptor.onionAddress}\n${descriptor.deviceId}\n${descriptor.publishedAt}".toByteArray())
         if (!signature.verify(descriptor.signature)) throw PeerAuthenticationException("Invalid onion descriptor")

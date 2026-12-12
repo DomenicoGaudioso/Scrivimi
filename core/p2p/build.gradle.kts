@@ -20,6 +20,7 @@ android {
 dependencies {
     implementation(libs.tor.android)
     implementation(libs.androidx.core)
+    implementation(libs.eddsa)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

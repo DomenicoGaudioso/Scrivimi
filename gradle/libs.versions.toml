@@ -67,6 +67,7 @@ libsignal-android = { module = "org.signal:libsignal-android", version.ref = "li
 libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libsignal" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version = "2.1.4" }
 tor-android = { module = "info.guardianproject:tor-android", version.ref = "torAndroid" }
+eddsa = { module = "net.i2p.crypto:eddsa", version = "0.3.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

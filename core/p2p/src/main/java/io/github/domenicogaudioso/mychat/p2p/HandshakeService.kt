@@ -4,21 +4,33 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import net.i2p.crypto.eddsa.EdDSASecurityProvider
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.PublicKey
 import java.security.SecureRandom
+import java.security.Security
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 class PeerAuthenticationException(message: String) : Exception(message)
 
+internal object TransportCrypto {
+    init {
+        if (Security.getProvider("EdDSA") == null) Security.addProvider(EdDSASecurityProvider())
+    }
+
+    fun signature(): Signature = Signature.getInstance("EdDSA", "EdDSA")
+    fun keyFactory(): KeyFactory = KeyFactory.getInstance("EdDSA", "EdDSA")
+    fun keyPairGenerator(): KeyPairGenerator = KeyPairGenerator.getInstance("EdDSA", "EdDSA")
+}
+
 class TransportIdentity(val deviceId: String, val keyPair: KeyPair) {
     val publicKey: PublicKey get() = keyPair.public
 
-    fun sign(payload: ByteArray): ByteArray = Signature.getInstance("Ed25519").run {
+    fun sign(payload: ByteArray): ByteArray = TransportCrypto.signature().run {
         initSign(keyPair.private)
         update(payload)
         sign()
@@ -26,7 +38,7 @@ class TransportIdentity(val deviceId: String, val keyPair: KeyPair) {
 
     companion object {
         fun generate(deviceId: String): TransportIdentity =
-            TransportIdentity(deviceId, KeyPairGenerator.getInstance("Ed25519", "AndroidOpenSSL").generateKeyPair())
+            TransportIdentity(deviceId, TransportCrypto.keyPairGenerator().generateKeyPair())
     }
 }
 
@@ -116,7 +128,7 @@ class HandshakeService(private val protocolVersion: Int = 1) {
         val raw = ByteArray(readInt()).also(::readFully)
         if (raw.size != 32) throw PeerAuthenticationException("Invalid identity key")
         val prefix = "302a300506032b6570032100".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        return KeyFactory.getInstance("Ed25519").generatePublic(X509EncodedKeySpec(prefix + raw))
+        return TransportCrypto.keyFactory().generatePublic(X509EncodedKeySpec(prefix + raw))
     }
 
     private fun DataInputStream.readChallenge(): ByteArray = ByteArray(readInt()).also(::readFully).also {
@@ -130,7 +142,7 @@ class HandshakeService(private val protocolVersion: Int = 1) {
     private fun PublicKey.raw(): ByteArray = encoded.copyOfRange(encoded.size - 32, encoded.size)
 
     private fun verify(key: PublicKey, payload: ByteArray, signature: ByteArray): Boolean =
-        Signature.getInstance("Ed25519").run {
+        TransportCrypto.signature().run {
             initVerify(key)
             update(payload)
             verify(signature)
