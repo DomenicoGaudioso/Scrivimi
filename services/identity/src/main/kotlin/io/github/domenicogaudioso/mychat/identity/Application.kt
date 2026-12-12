@@ -1,6 +1,7 @@
 package io.github.domenicogaudioso.mychat.identity
 
-import io.github.domenicogaudioso.mychat.identity.config.createOtpService
+import io.github.domenicogaudioso.mychat.identity.account.AccountService
+import io.github.domenicogaudioso.mychat.identity.config.createIdentityServices
 import io.github.domenicogaudioso.mychat.identity.otp.OtpService
 import io.ktor.http.ContentType
 import io.ktor.serialization.kotlinx.json.json
@@ -15,16 +16,17 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 
 fun main() {
-    val otpService = createOtpService()
-    embeddedServer(Netty, port = 8080) { module(otpService) }.start(wait = true)
+    val services = createIdentityServices()
+    embeddedServer(Netty, port = 8080) { module(services.otpService, services.accountService) }.start(wait = true)
 }
 
-fun Application.module(otpService: OtpService? = null) {
+fun Application.module(otpService: OtpService? = null, accountService: AccountService? = null) {
     install(ContentNegotiation) { json() }
     routing {
         get("/health") {
             call.respondText("{\"status\":\"ok\"}", ContentType.Application.Json)
         }
         if (otpService != null) identityRoutes(otpService)
+        if (accountService != null) accountRoutes(accountService)
     }
 }

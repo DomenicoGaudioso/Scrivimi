@@ -2,6 +2,7 @@ package io.github.domenicogaudioso.mychat.identity.config
 
 import io.github.domenicogaudioso.mychat.identity.otp.FakeSmsSender
 import io.github.domenicogaudioso.mychat.identity.otp.InMemoryOtpRepository
+import io.github.domenicogaudioso.mychat.identity.otp.OtpRepository
 import io.github.domenicogaudioso.mychat.identity.otp.OtpService
 import io.github.domenicogaudioso.mychat.identity.otp.SmsSender
 import io.ktor.client.HttpClient
@@ -42,7 +43,11 @@ class HttpSmsSender(
     }
 }
 
-fun createOtpService(environment: Map<String, String> = System.getenv()): OtpService {
+fun createOtpService(
+    environment: Map<String, String> = System.getenv(),
+    repository: OtpRepository = InMemoryOtpRepository(),
+    configuredHmacKey: ByteArray? = null,
+): OtpService {
     val local = environment["APP_ENV"]?.equals("local", ignoreCase = true) != false
     val senderName = environment["SMS_SENDER"]?.lowercase()
     val sender = when {
@@ -53,12 +58,12 @@ fun createOtpService(environment: Map<String, String> = System.getenv()): OtpSer
         )
         else -> error("A real SMS_SENDER must be configured outside the local profile")
     }
-    val key = if (local && !environment.containsKey("OTP_HMAC_KEY_BASE64")) {
+    val key = configuredHmacKey ?: if (local && !environment.containsKey("OTP_HMAC_KEY_BASE64")) {
         ByteArray(32) { 1 }
     } else {
         Base64.getDecoder().decode(environment.getValue("OTP_HMAC_KEY_BASE64")).also {
             require(it.size >= 32) { "OTP_HMAC_KEY_BASE64 must contain at least 32 bytes" }
         }
     }
-    return OtpService(Clock.systemUTC(), sender, InMemoryOtpRepository(), key)
+    return OtpService(Clock.systemUTC(), sender, repository, key)
 }

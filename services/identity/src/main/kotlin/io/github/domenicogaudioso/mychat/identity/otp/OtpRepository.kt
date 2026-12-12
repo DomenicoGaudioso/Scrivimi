@@ -16,6 +16,7 @@ data class RegistrationToken(
     val tokenHash: String,
     val phoneKey: String,
     val expiresAt: Instant,
+    val consumedAt: Instant? = null,
 )
 
 interface OtpRepository {
@@ -25,6 +26,8 @@ interface OtpRepository {
     suspend fun incrementAttempts(id: String)
     suspend fun markConsumed(id: String, consumedAt: Instant)
     suspend fun saveRegistrationToken(token: RegistrationToken)
+    suspend fun findRegistrationToken(tokenHash: String): RegistrationToken?
+    suspend fun markRegistrationTokenConsumed(tokenHash: String, consumedAt: Instant)
 }
 
 class InMemoryOtpRepository : OtpRepository {
@@ -53,5 +56,13 @@ class InMemoryOtpRepository : OtpRepository {
 
     override suspend fun saveRegistrationToken(token: RegistrationToken) {
         registrationTokens += token
+    }
+
+    override suspend fun findRegistrationToken(tokenHash: String): RegistrationToken? =
+        registrationTokens.firstOrNull { it.tokenHash == tokenHash }
+
+    override suspend fun markRegistrationTokenConsumed(tokenHash: String, consumedAt: Instant) {
+        val index = registrationTokens.indexOfFirst { it.tokenHash == tokenHash }
+        if (index >= 0) registrationTokens[index] = registrationTokens[index].copy(consumedAt = consumedAt)
     }
 }
