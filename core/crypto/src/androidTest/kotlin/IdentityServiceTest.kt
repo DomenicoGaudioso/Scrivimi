@@ -5,10 +5,13 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.signal.libsignal.protocol.ReusedBaseKeyException
+import org.signal.libsignal.protocol.ecc.ECKeyPair
 
 @RunWith(AndroidJUnit4::class)
 class IdentityServiceTest {
@@ -29,6 +32,16 @@ class IdentityServiceTest {
         assertTrue(reopened.containsKyberPreKey(1))
         val fileBytes = context.getFileStreamPath("alice-identity.signal").readBytes()
         assertFalse(fileBytes.containsBytes(created.store.getIdentityKeyPair().serialize()))
+    }
+
+    @Test
+    fun kyberPrekeyCannotBeReusedWithDifferentBaseKey() {
+        val registration = IdentityService(context, "alice-identity").createDeviceIdentity()
+        registration.store.markKyberPreKeyUsed(1, 1, ECKeyPair.generate().publicKey)
+
+        assertThrows(ReusedBaseKeyException::class.java) {
+            registration.store.markKyberPreKeyUsed(1, 1, ECKeyPair.generate().publicKey)
+        }
     }
 
     private fun ByteArray.containsBytes(needle: ByteArray): Boolean {
