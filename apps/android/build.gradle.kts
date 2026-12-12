@@ -35,6 +35,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:p2p"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)
     implementation(platform(libs.androidx.compose.bom))

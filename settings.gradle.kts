@@ -14,6 +14,9 @@ dependencyResolutionManagement {
         maven("https://build-artifacts.signal.org/libraries/maven/") {
             content { includeGroup("org.signal") }
         }
+        maven("https://raw.githubusercontent.com/guardianproject/gpmaven/master") {
+            content { includeGroup("info.guardianproject") }
+        }
     }
 }
 

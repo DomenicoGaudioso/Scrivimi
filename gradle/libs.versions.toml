@@ -23,6 +23,7 @@ sqlcipher = "4.21.0"
 androidxSqlite = "2.7.0"
 ksp = "2.2.10-2.0.2"
 libsignal = "0.108.0"
+torAndroid = "0.4.8.16"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
@@ -65,6 +66,7 @@ androidx-test-runner = { module = "androidx.test:runner", version = "1.6.2" }
 libsignal-android = { module = "org.signal:libsignal-android", version.ref = "libsignal" }
 libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libsignal" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version = "2.1.4" }
+tor-android = { module = "info.guardianproject:tor-android", version.ref = "torAndroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
