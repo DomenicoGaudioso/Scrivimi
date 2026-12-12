@@ -58,7 +58,7 @@ class MyChatDatabaseTest {
     )
 
     @Test
-    fun messageAndOutboxSurviveDatabaseReopen() = runBlocking {
+    fun messageAndOutboxSurviveDatabaseReopen(): Unit = runBlocking {
         val conversationId = UUID.randomUUID().toString()
         val messageId = UUID.randomUUID().toString()
         val first = open()
@@ -86,7 +86,7 @@ class MyChatDatabaseTest {
     }
 
     @Test
-    fun duplicateConversationAndMessageIdIsRejected() = runBlocking {
+    fun duplicateConversationAndMessageIdIsRejected(): Unit = runBlocking {
         val db = open()
         val conversationId = UUID.randomUUID().toString()
         val messageId = UUID.randomUUID().toString()
@@ -101,7 +101,7 @@ class MyChatDatabaseTest {
     }
 
     @Test
-    fun duplicateSenderSequenceWithinConversationIsRejected() = runBlocking {
+    fun duplicateSenderSequenceWithinConversationIsRejected(): Unit = runBlocking {
         val db = open()
         val conversationId = UUID.randomUUID().toString()
         db.conversationDao().insert(conversation(conversationId))
@@ -115,7 +115,7 @@ class MyChatDatabaseTest {
     }
 
     @Test
-    fun attachmentAndGroupOperationArePersisted() = runBlocking {
+    fun attachmentAndGroupOperationArePersisted(): Unit = runBlocking {
         val db = open()
         val conversationId = UUID.randomUUID().toString()
         val messageId = UUID.randomUUID().toString()
@@ -148,7 +148,7 @@ class MyChatDatabaseTest {
     }
 
     @Test
-    fun databaseFileDoesNotContainKnownPlaintextMessage() = runBlocking {
+    fun databaseFileDoesNotContainKnownPlaintextMessage(): Unit = runBlocking {
         val db = open()
         val conversationId = UUID.randomUUID().toString()
         val secret = "RICORDO_SEGRETO_MOLTO_UNIVOCO"
