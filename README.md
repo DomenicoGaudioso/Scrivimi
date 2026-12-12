@@ -1,0 +1,42 @@
+# MyChat
+
+MyChat è un progetto di messaggistica Android privata, con archivio locale cifrato e consegna peer-to-peer. Il servizio di identità gestisce account e chiavi pubbliche senza ospitare messaggi, allegati, immagini di profilo o cronologie.
+
+## Stato
+
+Sviluppo iniziale. La repository non contiene ancora una release pronta per gli utenti.
+
+## Moduli
+
+- `apps/android`: applicazione Android nativa in Kotlin e Jetpack Compose.
+- `core/protocol`: protocollo protobuf versionato.
+- `core/crypto`: integrazione con libsignal.
+- `core/storage`: archivio SQLCipher e backup.
+- `core/p2p`: trasporto Tor e connessioni peer-to-peer.
+- `services/identity`: servizio Kotlin/Ktor per identità e verifica telefonica.
+
+## Prerequisiti
+
+- JDK 17.
+- Android SDK Platform 35.
+- Android Build Tools 35.0.0.
+
+Il percorso SDK va in `local.properties` nella forma `sdk.dir=...`. Quel file, gli SDK locali, le chiavi di firma e i segreti non vengono versionati.
+
+## Verifica
+
+```bash
+./gradlew testDebugUnitTest :services:identity:test
+./gradlew :apps:android:assembleDebug
+```
+
+L'APK di sviluppo viene generato in `apps/android/build/outputs/apk/debug/`.
+
+## Documenti
+
+- [Progettazione approvata](docs/superpowers/specs/2026-12-12-mychat-design.md)
+- [Piano della prima release](docs/superpowers/plans/2026-12-12-mychat-first-release.md)
+
+## Licenza
+
+AGPL-3.0. Vedere `LICENSE`.
