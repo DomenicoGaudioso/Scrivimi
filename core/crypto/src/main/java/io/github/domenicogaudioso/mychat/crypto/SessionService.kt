@@ -13,7 +13,7 @@ class SessionService(
     private val localAddress: SignalProtocolAddress,
 ) {
     fun processPreKeyBundle(remote: SignalProtocolAddress, bundle: PreKeyBundle) {
-        SessionBuilder(store, localAddress, remote).process(bundle)
+        SessionBuilder(store, remote, localAddress).process(bundle)
     }
 
     fun encrypt(recipient: SignalProtocolAddress, plaintext: ByteArray): CiphertextMessage =
