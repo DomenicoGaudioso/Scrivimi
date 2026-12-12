@@ -26,7 +26,7 @@ class TransportIdentity(val deviceId: String, val keyPair: KeyPair) {
 
     companion object {
         fun generate(deviceId: String): TransportIdentity =
-            TransportIdentity(deviceId, KeyPairGenerator.getInstance("Ed25519").generateKeyPair())
+            TransportIdentity(deviceId, KeyPairGenerator.getInstance("Ed25519", "AndroidOpenSSL").generateKeyPair())
     }
 }
 
