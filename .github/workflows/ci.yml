@@ -47,4 +47,4 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disk-size: 4G
-          script: ./gradlew :core:storage:connectedDebugAndroidTest :core:crypto:connectedDebugAndroidTest :core:p2p:connectedDebugAndroidTest
+          script: ./gradlew :core:storage:connectedDebugAndroidTest :core:crypto:connectedDebugAndroidTest :core:p2p:connectedDebugAndroidTest :apps:android:connectedDebugAndroidTest
