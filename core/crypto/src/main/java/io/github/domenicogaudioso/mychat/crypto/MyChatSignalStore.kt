@@ -7,6 +7,7 @@ import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.InvalidKeyIdException
 import org.signal.libsignal.protocol.NoSessionException
+import org.signal.libsignal.protocol.ReusedBaseKeyException
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.ecc.ECPublicKey
 import org.signal.libsignal.protocol.groups.state.SenderKeyRecord
@@ -146,7 +147,14 @@ class MyChatSignalStore private constructor(
     override fun containsKyberPreKey(kyberPreKeyId: Int): Boolean = properties.containsKey("kyber.$kyberPreKeyId")
 
     @Synchronized
-    override fun markKyberPreKeyUsed(kyberPreKeyId: Int, baseKey: Int, publicKey: ECPublicKey) = Unit
+    override fun markKyberPreKeyUsed(kyberPreKeyId: Int, baseKey: Int, publicKey: ECPublicKey) {
+        val key = "kyber.used.$kyberPreKeyId"
+        val encoded = publicKey.serialize().encoded()
+        val previous = properties.getProperty(key)
+        if (previous != null && previous != encoded) throw ReusedBaseKeyException("Kyber prekey reused with a different base key")
+        properties.setProperty(key, encoded)
+        persist()
+    }
 
     override fun loadSession(address: SignalProtocolAddress): SessionRecord =
         properties.getProperty("session.${address.key()}")?.let { SessionRecord(it.decoded()) } ?: SessionRecord()

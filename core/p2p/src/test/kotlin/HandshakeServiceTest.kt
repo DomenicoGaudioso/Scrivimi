@@ -1,17 +1,14 @@
 package io.github.domenicogaudioso.mychat.p2p
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import org.junit.runner.RunWith
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 
-@RunWith(AndroidJUnit4::class)
 class HandshakeServiceTest {
     private data class Result(val client: PeerSession, val server: PeerSession)
 
@@ -29,13 +26,24 @@ class HandshakeServiceTest {
             }
         }
         Thread(serverFuture).start()
-        val client = Socket(listener.inetAddress, listener.localPort).use { socket ->
-            HandshakeService(clientVersion).connect(
-                socket.getInputStream(),
-                socket.getOutputStream(),
-                clientIdentity,
-                expectedServerKey,
-            )
+        val client = try {
+            Socket(listener.inetAddress, listener.localPort).use { socket ->
+                HandshakeService(clientVersion).connect(
+                    socket.getInputStream(),
+                    socket.getOutputStream(),
+                    clientIdentity,
+                    expectedServerKey,
+                )
+            }
+        } catch (error: Exception) {
+            if (serverFuture.isDone) {
+                try {
+                    serverFuture.get()
+                } catch (serverError: java.util.concurrent.ExecutionException) {
+                    throw serverError.cause ?: serverError
+                }
+            }
+            throw error
         }
         Result(client, serverFuture.get(3, TimeUnit.SECONDS))
     }

@@ -6,6 +6,7 @@ import java.io.Closeable
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import net.freehaven.tor.control.TorControlCommands
 import java.time.Instant
 
 class OnionServiceController(
@@ -26,7 +27,7 @@ class OnionServiceController(
             "NEW:ED25519-V3",
             mapOf(virtualPort to "127.0.0.1:${serverSocket.localPort}"),
         )
-        val id = response.getValue("ServiceID")
+        val id = response.getValue(TorControlCommands.HS_ADDRESS)
         serviceId = id
         val onionAddress = "$id.onion"
         val publishedAt = Instant.now()

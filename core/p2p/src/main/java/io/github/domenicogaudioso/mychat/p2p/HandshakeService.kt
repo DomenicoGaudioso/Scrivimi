@@ -22,7 +22,7 @@ internal object TransportCrypto {
         if (Security.getProvider("EdDSA") == null) Security.addProvider(EdDSASecurityProvider())
     }
 
-    fun signature(): Signature = Signature.getInstance("EdDSA", "EdDSA")
+    fun signature(): Signature = Signature.getInstance("NONEwithEdDSA", "EdDSA")
     fun keyFactory(): KeyFactory = KeyFactory.getInstance("EdDSA", "EdDSA")
     fun keyPairGenerator(): KeyPairGenerator = KeyPairGenerator.getInstance("EdDSA", "EdDSA")
 }
