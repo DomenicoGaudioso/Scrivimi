@@ -18,8 +18,8 @@ Sviluppo iniziale. La repository non contiene ancora una release pronta per gli 
 ## Prerequisiti
 
 - JDK 17.
-- Android SDK Platform 35.
-- Android Build Tools 35.0.0.
+- Android SDK Platform 36.
+- Android Build Tools 36.0.0.
 
 Il percorso SDK va in `local.properties` nella forma `sdk.dir=...`. Quel file, gli SDK locali, le chiavi di firma e i segreti non vengono versionati.
 
@@ -28,6 +28,12 @@ Il percorso SDK va in `local.properties` nella forma `sdk.dir=...`. Quel file, g
 ```bash
 ./gradlew testDebugUnitTest :services:identity:test
 ./gradlew :apps:android:assembleDebug
+```
+
+I test Android su emulatore per storage e crittografia vengono eseguiti anche dalla CI:
+
+```bash
+./gradlew :core:storage:connectedDebugAndroidTest :core:crypto:connectedDebugAndroidTest
 ```
 
 L'APK di sviluppo viene generato in `apps/android/build/outputs/apk/debug/`.
