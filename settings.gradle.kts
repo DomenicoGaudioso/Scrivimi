@@ -11,6 +11,9 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven("https://build-artifacts.signal.org/libraries/maven/") {
+            content { includeGroup("org.signal") }
+        }
     }
 }
 

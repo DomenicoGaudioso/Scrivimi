@@ -39,7 +39,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run Android storage tests
+      - name: Run Android core tests
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -47,4 +47,4 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disk-size: 4G
-          script: ./gradlew :core:storage:connectedDebugAndroidTest
+          script: ./gradlew :core:storage:connectedDebugAndroidTest :core:crypto:connectedDebugAndroidTest
