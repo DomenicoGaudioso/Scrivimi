@@ -148,11 +148,14 @@ class MyChatSignalStore private constructor(
     @Synchronized
     override fun markKyberPreKeyUsed(kyberPreKeyId: Int, baseKey: Int, publicKey: ECPublicKey) = Unit
 
-    override fun loadSession(address: SignalProtocolAddress): SessionRecord? =
-        properties.getProperty("session.${address.key()}")?.let { SessionRecord(it.decoded()) }
+    override fun loadSession(address: SignalProtocolAddress): SessionRecord =
+        properties.getProperty("session.${address.key()}")?.let { SessionRecord(it.decoded()) } ?: SessionRecord()
 
     override fun loadExistingSessions(addresses: List<SignalProtocolAddress>): List<SessionRecord> =
-        addresses.map { loadSession(it) ?: throw NoSessionException("Missing session for $it") }
+        addresses.map {
+            if (!containsSession(it)) throw NoSessionException("Missing session for $it")
+            loadSession(it)
+        }
 
     override fun getSubDeviceSessions(name: String): List<Int> = properties.stringPropertyNames()
         .filter { it.startsWith("session.") }
