@@ -1,8 +1,5 @@
 package io.github.domenicogaudioso.mychat
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -11,15 +8,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import io.github.domenicogaudioso.mychat.chat.NodeChatContent
 import io.github.domenicogaudioso.mychat.chat.NodeMessage
+import io.github.domenicogaudioso.mychat.chat.NodeThread
 import io.github.domenicogaudioso.mychat.chat.NodeUiState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -30,68 +30,92 @@ class NodeChatKeyboardRobolectricTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private val threads = listOf(
+        NodeThread("alice-id", "Alice", "conv-a", lastText = "ciao", lastTime = 2L),
+        NodeThread("bob-id", "Bob", "conv-b", lastText = "a dopo", lastTime = 1L),
+    )
+
+    private fun chatState(messages: List<NodeMessage> = emptyList()) = NodeUiState(
+        profile = "Io",
+        ready = true,
+        threads = threads,
+        selectedContactId = "bob-id",
+        messages = messages,
+    )
+
     @Test
-    fun inAppKeyboardWritesSearchAndCancClearsIt() {
+    fun chatListSearchFiltersThreads() {
         compose.setContent {
             MyChatTheme {
                 NodeChatContent(
-                    state = NodeUiState(profile = "Io", ready = true),
+                    state = NodeUiState(profile = "Io", ready = true, threads = threads),
                     onSend = {},
                     backgroundAnimated = false,
                 )
             }
         }
 
-        compose.onNodeWithTag("search_input").performClick()
-        compose.onNodeWithText("a").performClick()
-        compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("a")
-
-        compose.onNodeWithText("⌫").performClick()
-        compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("Cerca contatti")
+        compose.onNodeWithTag("thread_Alice").assertIsDisplayed()
+        compose.onNodeWithTag("thread_Bob").assertIsDisplayed()
+        compose.onNodeWithTag("search_input").performTextInput("ali")
+        compose.onNodeWithTag("thread_Alice").assertIsDisplayed()
+        compose.onNodeWithTag("thread_Bob").assertDoesNotExist()
     }
 
     @Test
-    fun inAppKeyboardWritesIntoMessageComposer() {
+    fun composerAcceptsTextAndSendsIt() {
+        var sent: String? = null
         compose.setContent {
             MyChatTheme {
                 NodeChatContent(
-                    state = NodeUiState(profile = "Io", ready = true),
-                    onSend = {},
+                    state = chatState(),
+                    onSend = { sent = it },
                     backgroundAnimated = false,
                 )
             }
         }
 
-        compose.onNodeWithTag("message_input").performClick()
-        compose.onNodeWithText("a").performClick()
-        compose.onNodeWithTag("message_input").assertTextEquals("a")
-    }
-
-    @Test
-    fun inAppKeyboardPastesClipboardTextIntoSearch() {
-        val clipboard = RuntimeEnvironment.getApplication()
-            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("test", "testo incollato"))
-        compose.setContent {
-            MyChatTheme {
-                NodeChatContent(
-                    state = NodeUiState(profile = "Io", ready = true),
-                    onSend = {},
-                    backgroundAnimated = false,
-                )
-            }
-        }
-
-        compose.onNodeWithTag("search_input").performClick()
-        compose.onNodeWithText("Incolla").performClick()
-        compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("testo incollato")
+        compose.onNodeWithTag("message_input").performTextInput("ciao 😀")
+        compose.onNodeWithTag("message_input").assertTextEquals("ciao 😀")
+        compose.onNodeWithContentDescription("Invia messaggio").performClick()
+        assertEquals("ciao 😀", sent)
     }
 
     @Test
     fun longMessageExpandsTheComposer() {
-        val clipboard = RuntimeEnvironment.getApplication()
-            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("test", "testo lungo ".repeat(100)))
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_input").performTextInput("testo lungo ".repeat(100))
+        compose.onNodeWithTag("message_input").assertHeightIsAtLeast(100.dp)
+    }
+
+    @Test
+    fun emojiPanelAppendsEmojiToDraft() {
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("emoji_button").performClick()
+        compose.onNodeWithTag("emoji_item_😀").performClick()
+        compose.onNodeWithTag("message_input").assertTextEquals("😀")
+    }
+
+    @Test
+    fun newContactDialogOffersQrScanInviteAndPaste() {
         compose.setContent {
             MyChatTheme {
                 NodeChatContent(
@@ -102,9 +126,11 @@ class NodeChatKeyboardRobolectricTest {
             }
         }
 
-        compose.onNodeWithTag("message_input").performClick()
-        compose.onNodeWithText("Incolla").performClick()
-        compose.onNodeWithTag("message_input").assertHeightIsAtLeast(100.dp)
+        compose.onNodeWithTag("new_contact_button").performClick()
+        compose.onNodeWithText("Scansiona QR").assertIsDisplayed()
+        compose.onNodeWithText("Mostra il mio QR").assertIsDisplayed()
+        compose.onNodeWithText("Incolla codice invito").assertIsDisplayed()
+        compose.onNodeWithText("Sincronizza rubrica").assertIsDisplayed()
     }
 
     @Test
@@ -114,15 +140,15 @@ class NodeChatKeyboardRobolectricTest {
                 NodeChatContent(
                     state = NodeUiState(profile = "Io", ready = true),
                     onSend = {},
-                    onCreateInvite = { "A".repeat(1200) },
+                    onCreateInvite = { "A".repeat(600) },
                     onShareInvite = {},
                     backgroundAnimated = false,
                 )
             }
         }
 
-        compose.onNodeWithContentDescription("Allega").performClick()
-        compose.onNodeWithText("Il mio invito").performClick()
+        compose.onNodeWithTag("new_contact_button").performClick()
+        compose.onNodeWithText("Mostra il mio QR").performClick()
         compose.onNodeWithContentDescription("QR code invito Scrivimi").assertIsDisplayed()
         compose.onNodeWithText("Condividi link").assertIsDisplayed()
     }
@@ -132,11 +158,7 @@ class NodeChatKeyboardRobolectricTest {
         compose.setContent {
             MyChatTheme {
                 NodeChatContent(
-                    state = NodeUiState(
-                        profile = "Io",
-                        ready = true,
-                        messages = listOf(NodeMessage("1", "Io", "testo da copiare", true)),
-                    ),
+                    state = chatState(listOf(NodeMessage("1", "Io", "testo da copiare", true))),
                     onSend = {},
                     backgroundAnimated = false,
                 )
@@ -146,5 +168,23 @@ class NodeChatKeyboardRobolectricTest {
         compose.onNodeWithTag("message_menu").performClick()
         compose.onNodeWithText("Copia testo").assertIsDisplayed()
         compose.onNodeWithText("Elimina").assertIsDisplayed()
+    }
+
+    @Test
+    fun backButtonReturnsToChatList() {
+        var backCalled = false
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(),
+                    onSend = {},
+                    onBack = { backCalled = true },
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("back_button").performClick()
+        assertTrue(backCalled)
     }
 }

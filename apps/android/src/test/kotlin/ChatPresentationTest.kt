@@ -27,9 +27,14 @@ class ChatPresentationTest {
     }
 
     @Test
-    fun keyboardBackspaceRemovesAWholeEmoji() {
-        assertEquals("ciao", removeLastCharacter("ciao😀"))
-        assertEquals("", removeLastCharacter("😀"))
+    fun invitePayloadIsExtractedFromEveryLinkFormat() {
+        val payload = "AbC-123_x"
+        assertEquals(payload, InviteLink.extractPayload(payload))
+        assertEquals(payload, InviteLink.extractPayload("scrivimi://contact?data=$payload"))
+        assertEquals(payload, InviteLink.extractPayload("SCRIVIMI:$payload"))
+        assertEquals(payload, InviteLink.extractPayload("https://domenicogaudioso.github.io/Scrivimi/invito.html#data=$payload"))
+        assertEquals(payload, InviteLink.extractPayload("https://domenicogaudioso.github.io/Scrivimi/invito.html#$payload"))
+        assertEquals(payload, InviteLink.extractPayload("  $payload \n"))
     }
 
     @Test
