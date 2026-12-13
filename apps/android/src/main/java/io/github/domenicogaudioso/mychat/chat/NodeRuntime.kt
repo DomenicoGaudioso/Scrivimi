@@ -52,6 +52,7 @@ data class NodeUiState(
     val threads: List<NodeThread> = emptyList(),
     val selectedContactId: String? = null,
     val avatar: ByteArray? = null,
+    val addressBook: List<AddressBookContact> = emptyList(),
     val pending: Int = 0,
     val messages: List<NodeMessage> = emptyList(),
 )
@@ -97,6 +98,17 @@ object NodeRuntime {
                     ready = false,
                 )
             }
+        }
+    }
+
+    fun syncAddressBook() {
+        scope.launch {
+            runCatching { readAddressBook(appContext) }
+                .onSuccess { book ->
+                    val known = synchronized(contacts) { contacts.values.map { it.profile }.toSet() }
+                    mutableState.value = mutableState.value.copy(addressBook = matchAddressBook(book, known))
+                }
+                .onFailure { reportError("address-book", it) }
         }
     }
 

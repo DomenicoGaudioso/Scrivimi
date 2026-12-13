@@ -1,5 +1,8 @@
 package io.github.domenicogaudioso.mychat.chat
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -45,6 +48,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -59,6 +63,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -84,8 +89,12 @@ internal fun filterContacts(contacts: List<NodeContact>, query: String): List<No
 @Composable
 fun NodeChatScreen() {
     val state by NodeRuntime.state.collectAsState()
+    val context = LocalContext.current
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(NodeRuntime::updateAvatar)
+    }
+    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) NodeRuntime.syncAddressBook()
     }
     NodeChatContent(
         state = state,
@@ -93,6 +102,26 @@ fun NodeChatScreen() {
         onSelectContact = NodeRuntime::selectContact,
         onPickPhoto = {
             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        onSyncContacts = {
+            if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                NodeRuntime.syncAddressBook()
+            } else {
+                contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+            }
+        },
+        onInvite = { contact ->
+            val message = "Ti invito su MyChat, la chat privata che conserva i messaggi sui telefoni. " +
+                "Scrivimi e ti passo il link per installarla."
+            context.startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, message)
+                    },
+                    "Invita ${contact.name}",
+                ),
+            )
         },
     )
 }
@@ -103,6 +132,8 @@ internal fun NodeChatContent(
     onSend: (String) -> Unit,
     onSelectContact: (String) -> Unit = {},
     onPickPhoto: () -> Unit = {},
+    onSyncContacts: () -> Unit = {},
+    onInvite: (AddressBookContact) -> Unit = {},
     backgroundAnimated: Boolean = true,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -183,6 +214,43 @@ internal fun NodeChatContent(
                         query = ""
                     },
                 )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onSyncContacts) { Text("Sincronizza rubrica", color = Accent) }
+                if (state.addressBook.isNotEmpty()) {
+                    Text(
+                        "${state.addressBook.count { it.hasMyChat }} su MyChat · " +
+                            "${state.addressBook.count { !it.hasMyChat }} da invitare",
+                        color = SecondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            if (state.addressBook.any { !it.hasMyChat }) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.addressBook.filter { !it.hasMyChat }.take(12)) { contact ->
+                        Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(contact.name, color = PrimaryText, style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { onInvite(contact) }) {
+                                    Text("Invita", color = Accent)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (state.threads.isNotEmpty()) {

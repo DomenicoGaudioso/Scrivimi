@@ -27,6 +27,18 @@ class ChatPresentationTest {
     }
 
     @Test
+    fun addressBookMarksOnlyKnownMyChatContacts() {
+        val book = listOf(
+            AddressBookContact("Alice", "+39111", false),
+            AddressBookContact("Mario", "+39222", false),
+        )
+
+        val matched = matchAddressBook(book, setOf("alice"))
+
+        assertEquals(listOf(true, false), matched.map { it.hasMyChat })
+    }
+
+    @Test
     fun eachContactGetsOneStablePrivateConversation() {
         assertEquals(
             privateConversationId("alice-id", "bob-id"),
