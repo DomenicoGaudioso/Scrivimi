@@ -253,6 +253,12 @@ internal fun NodeChatContent(
         }
     }
 
+    val openInvite: () -> Unit = {
+        onCreateInvite()?.let {
+            inviteCode = it
+            showInvite = true
+        }
+    }
     val inviteLink = if (inviteCode.isBlank()) "" else "scrivimi://contact?data=$inviteCode"
     val inviteQr = remember(inviteLink) {
         if (inviteLink.isBlank()) null else generateQrCode(inviteLink, 720)
@@ -349,19 +355,19 @@ internal fun NodeChatContent(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onSyncContacts) { Text("Sincronizza rubrica", color = Accent) }
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = openInvite) { Text("Invita QR", color = Accent) }
+                    TextButton(onClick = { showImportContact = true }) { Text("Aggiungi", color = Accent) }
+                    TextButton(onClick = onSyncContacts) { Text("Rubrica", color = Accent) }
+                }
                 if (state.addressBook.isNotEmpty()) {
                     Text(
                         "${state.addressBook.count { it.hasMyChat }} su Scrivimi · " +
                             "${state.addressBook.count { !it.hasMyChat }} da invitare",
                         color = SecondaryText,
                         style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 12.dp),
                     )
                 }
             }
@@ -517,10 +523,7 @@ internal fun NodeChatContent(
                                     onClick = {
                                         showAttach = false
                                         showKeyboard = false
-                                        onCreateInvite()?.let {
-                                            inviteCode = it
-                                            showInvite = true
-                                        }
+                                        openInvite()
                                     },
                                 )
                                 DropdownMenuItem(
