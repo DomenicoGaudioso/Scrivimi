@@ -62,6 +62,7 @@ data class NodeUiState(
     val selectedContactId: String? = null,
     val avatar: ByteArray? = null,
     val addressBook: List<AddressBookContact> = emptyList(),
+    val apiToken: String = "",
     val pending: Int = 0,
     val messages: List<NodeMessage> = emptyList(),
 )
@@ -81,6 +82,8 @@ object NodeRuntime {
     private lateinit var photoStore: ProfilePhotoStore
     private lateinit var mediaVault: MediaVault
     private lateinit var automationStore: AutomationStore
+    private var apiToken = ""
+    private var apiServer: LocalApiServer? = null
     private lateinit var database: MyChatDatabase
     private lateinit var registration: DeviceRegistration
     private lateinit var identityService: IdentityService
@@ -248,12 +251,40 @@ object NodeRuntime {
         scope.launch { sendNow(text.trim(), contact.descriptor.deviceId) }
     }
 
-    fun selectTest(profile: String) {
+    fun selectTest(profile: String): Boolean {
         val contact = synchronized(contacts) {
             contacts.values.firstOrNull { it.profile.equals(profile, ignoreCase = true) }
-        } ?: return
+        } ?: return false
         selectContact(contact.descriptor.deviceId)
+        return true
     }
+
+    fun apiStatus(): org.json.JSONObject = org.json.JSONObject()
+        .put("profile", mutableState.value.profile)
+        .put("ready", mutableState.value.ready)
+        .put("selected", mutableState.value.threads.firstOrNull {
+            it.deviceId == mutableState.value.selectedContactId
+        }?.profile ?: "")
+        .put("contacts", mutableState.value.contacts)
+        .put("chats", apiContacts())
+
+    fun apiContacts(): org.json.JSONArray = org.json.JSONArray().apply {
+        mutableState.value.threads.forEach {
+            put(org.json.JSONObject().put("name", it.profile).put("id", it.deviceId).put("conversationId", it.conversationId))
+        }
+    }
+
+    fun apiMessages(): org.json.JSONObject = org.json.JSONObject()
+        .put("chat", mutableState.value.threads.firstOrNull {
+            it.deviceId == mutableState.value.selectedContactId
+        }?.profile ?: "")
+        .put("messages", org.json.JSONArray().apply {
+            mutableState.value.messages.forEach {
+                put(org.json.JSONObject().put("id", it.id).put("sender", it.sender).put("text", it.text).put("type", it.contentType))
+            }
+        })
+
+    fun reportApiError(error: Throwable) = reportError("api", error)
 
     fun selectContact(deviceId: String) {
         if (synchronized(contacts) { !contacts.containsKey(deviceId) }) return
@@ -266,12 +297,14 @@ object NodeRuntime {
         photoStore = ProfilePhotoStore(context)
         mediaVault = MediaVault(context)
         automationStore = AutomationStore(context)
+        apiToken = ApiTokenStore(context).getOrCreate()
         val profile = File(context.filesDir, "profile.txt").takeIf { it.exists() }
             ?.readText()?.trim()?.takeIf { it.isNotEmpty() } ?: "Nodo"
         mutableState.value = NodeUiState(
             profile = profile,
             status = "Generazione delle chiavi…",
             avatar = photoStore.read(),
+            apiToken = apiToken,
         )
         database = MyChatDatabase.create(context, DatabaseKeyProvider(context))
         identityService = IdentityService(context, "node-signal")
@@ -303,6 +336,7 @@ object NodeRuntime {
         scope.launch { outboxLoop(context) }
         scope.launch { automationLoop() }
         mutableState.value = mutableState.value.copy(status = "Nodo attivo", ready = true)
+        apiServer = LocalApiServer(apiToken).also { it.start() }
         refreshMessages()
     }
 

@@ -2,6 +2,10 @@
 
 Scrivimi è un progetto di messaggistica Android privata, con archivio locale cifrato e consegna peer-to-peer. Il servizio di identità gestisce account e chiavi pubbliche senza ospitare messaggi, allegati, immagini di profilo o cronologie.
 
+## API e MCP
+
+Il controllo da IA e API locali è descritto in [docs/MCP.md](docs/MCP.md). Il server ascolta solo su loopback, richiede un token e non espone chiavi private o file.
+
 ## Crediti
 
 Sfondo cosmico: NASA/ESA, Hubble Space Telescope, Arches Cluster.

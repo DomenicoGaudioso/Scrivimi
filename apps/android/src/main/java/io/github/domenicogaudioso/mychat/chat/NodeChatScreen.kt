@@ -194,6 +194,7 @@ internal fun NodeChatContent(
     var keyboardTarget by remember { mutableStateOf("draft") }
     var showSchedule by remember { mutableStateOf(false) }
     var showBot by remember { mutableStateOf(false) }
+    var showApi by remember { mutableStateOf(false) }
     var scheduleText by remember { mutableStateOf("") }
     var scheduleMinutes by remember { mutableStateOf("30") }
     var botKeyword by remember { mutableStateOf("") }
@@ -441,6 +442,10 @@ internal fun NodeChatContent(
                                     text = { Text("Risposta automatica") },
                                     onClick = { showAttach = false; showBot = true },
                                 )
+                                DropdownMenuItem(
+                                    text = { Text("API / MCP") },
+                                    onClick = { showAttach = false; showApi = true },
+                                )
                             }
                         }
                         IconButton(onClick = {
@@ -573,6 +578,26 @@ internal fun NodeChatContent(
                     ) { Text("Attiva") }
                 },
                 dismissButton = { Button(onClick = { showBot = false }) { Text("Annulla") } },
+            )
+        }
+        if (showApi) {
+            AlertDialog(
+                onDismissRequest = { showApi = false },
+                title = { Text("API locale e MCP") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Server solo su 127.0.0.1:8769. Da PC crea il ponte con:")
+                        Text("adb forward tcp:8769 tcp:8769", style = MaterialTheme.typography.bodySmall)
+                        Text("Token:")
+                        Text(state.apiToken, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Senza questo token l’API rifiuta ogni richiesta. Il Wi‑Fi non espone direttamente il server.",
+                            color = SecondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                confirmButton = { Button(onClick = { showApi = false }) { Text("Chiudi") } },
             )
         }
     }
