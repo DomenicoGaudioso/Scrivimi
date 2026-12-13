@@ -75,8 +75,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -976,29 +978,62 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(message: NodeMessage, onLongClick: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            color = if (message.mine) Outgoing else PanelLight,
-            contentColor = PrimaryText,
-            shape = RoundedCornerShape(
-                topStart = 20.dp,
-                topEnd = 20.dp,
-                bottomStart = if (message.mine) 20.dp else 6.dp,
-                bottomEnd = if (message.mine) 6.dp else 20.dp,
-            ),
-            modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
-        ) {
-            if (message.mediaPath != null) {
-                MediaPreview(message)
-            } else {
+        Box {
+            Surface(
+                color = if (message.mine) Outgoing else PanelLight,
+                contentColor = PrimaryText,
+                shape = RoundedCornerShape(
+                    topStart = 20.dp,
+                    topEnd = 20.dp,
+                    bottomStart = if (message.mine) 20.dp else 6.dp,
+                    bottomEnd = if (message.mine) 6.dp else 20.dp,
+                ),
+                modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
+            ) {
+                if (message.mediaPath != null) {
+                    MediaPreview(message)
+                } else {
+                    Text(
+                        message.text,
+                        modifier = Modifier.padding(start = 15.dp, end = 30.dp, top = 11.dp, bottom = 11.dp),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+            }
+            Box(modifier = Modifier.align(Alignment.TopEnd)) {
                 Text(
-                    message.text,
-                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
-                    style = MaterialTheme.typography.bodyLarge,
+                    "⋮",
+                    color = if (message.mine) Color.White.copy(alpha = 0.72f) else SecondaryText,
+                    fontSize = 17.sp,
+                    modifier = Modifier
+                        .testTag("message_menu")
+                        .clickable { menuOpen = true }
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 )
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (message.mediaPath == null) {
+                        DropdownMenuItem(
+                            text = { Text("Copia testo") },
+                            onClick = {
+                                clipboard.setText(AnnotatedString(message.text))
+                                menuOpen = false
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Elimina") },
+                        onClick = {
+                            menuOpen = false
+                            onLongClick()
+                        },
+                    )
+                }
             }
         }
     }

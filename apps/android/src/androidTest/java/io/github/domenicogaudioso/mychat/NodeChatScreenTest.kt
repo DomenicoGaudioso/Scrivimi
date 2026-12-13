@@ -61,7 +61,7 @@ class NodeChatScreenTest {
         compose.onNodeWithText("a").performClick()
         compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("a")
 
-        compose.onNodeWithText("Canc").performClick()
+        compose.onNodeWithText("⌫").performClick()
         compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("Cerca contatti")
     }
 

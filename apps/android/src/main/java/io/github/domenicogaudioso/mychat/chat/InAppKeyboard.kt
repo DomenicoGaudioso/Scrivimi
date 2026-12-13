@@ -77,7 +77,7 @@ fun InAppKeyboard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Key(if (symbols) "ABC" else "?123", onClick = { symbols = !symbols })
-                Key("Canc", onClick = onBackspace)
+                Key("⌫", onClick = onBackspace)
                 Key("spazio", modifier = Modifier.weight(3f), onClick = { onText(" ") })
                 Key("↵", onClick = { onText("\n") })
                 Key("✓", selected = true, onClick = onDone)
