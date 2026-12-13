@@ -50,15 +50,17 @@ class SessionServiceTest {
 
     @Test
     fun twoSendersReceiveDistinctBundlesFromTheSameRecipient() {
-        val peers = peers()
-        val alice = SessionService(peers.alice.store, aliceAddress)
-        val charlie = SessionService(peers.charlie.store, charlieAddress)
+        val aliceRegistration = IdentityService(context, "alice-session").createDeviceIdentity()
+        val charlieRegistration = IdentityService(context, "charlie-session").createDeviceIdentity()
         val bobIdentity = IdentityService(context, "bob-session")
-        alice.processPreKeyBundle(bobAddress, peers.bob.preKeyBundle)
+        val bobRegistration = bobIdentity.createDeviceIdentity()
+        val alice = SessionService(aliceRegistration.store, aliceAddress)
+        val charlie = SessionService(charlieRegistration.store, charlieAddress)
+        alice.processPreKeyBundle(bobAddress, bobRegistration.preKeyBundle)
         charlie.processPreKeyBundle(bobAddress, bobIdentity.issuePreKeyBundle())
         val fromAlice = alice.encrypt(bobAddress, "da Alice".toByteArray())
         val fromCharlie = charlie.encrypt(bobAddress, "da Charlie".toByteArray())
-        val bob = SessionService(peers.bob.store, bobAddress)
+        val bob = SessionService(bobRegistration.store, bobAddress)
 
         assertArrayEquals("da Alice".toByteArray(), bob.decrypt(aliceAddress, fromAlice.serialize()))
         assertArrayEquals("da Charlie".toByteArray(), bob.decrypt(charlieAddress, fromCharlie.serialize()))
