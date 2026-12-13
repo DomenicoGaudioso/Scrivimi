@@ -3,6 +3,7 @@ package io.github.domenicogaudioso.mychat.p2p
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.domenicogaudioso.mychat.p2p.tor.OnionKeyStore
 import io.github.domenicogaudioso.mychat.p2p.tor.OnionServiceController
 import io.github.domenicogaudioso.mychat.p2p.tor.TorController
 import io.github.domenicogaudioso.mychat.p2p.tor.TorState
@@ -26,7 +27,7 @@ class OnionServiceControllerTest {
             assertTrue(status.socksPort > 0)
             val serverIdentity = TransportIdentity.generate("onion-server")
             val clientIdentity = TransportIdentity.generate("onion-client")
-            OnionServiceController(status, serverIdentity).use { onion ->
+            OnionServiceController(status, serverIdentity, OnionKeyStore(context)).use { onion ->
                 val descriptor = onion.publish()
                 assertTrue(Regex("^[a-z2-7]{56}\\.onion$").matches(descriptor.onionAddress))
                 val payload = byteArrayOf(0, 1, 2, 3, -1)

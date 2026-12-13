@@ -167,6 +167,26 @@ fun NodeChatScreen() {
         },
         onSchedule = NodeRuntime::scheduleMessage,
         onAddBot = NodeRuntime::addBotRule,
+        onSetProfile = NodeRuntime::setProfile,
+        onShareInvite = {
+            val code = NodeRuntime.createContactInvite()
+            if (code != null) {
+                val link = "scrivimi://contact?data=$code"
+                val text = "Ti invito su Scrivimi. Installa l'app da " +
+                    "https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk\n" +
+                    "Dopo l'installazione apri + > Aggiungi contatto e incolla questo codice:\n$link"
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        },
+                        "Invita su Scrivimi",
+                    ),
+                )
+            }
+        },
+        onImportContact = NodeRuntime::importContact,
     )
 }
 
@@ -184,6 +204,9 @@ internal fun NodeChatContent(
     onRecordVideo: () -> Unit = {},
     onSchedule: (String, Long) -> Unit = { _, _ -> },
     onAddBot: (String, String) -> Unit = { _, _ -> },
+    onSetProfile: (String) -> Unit = {},
+    onShareInvite: () -> Unit = {},
+    onImportContact: (String) -> Boolean = { false },
     backgroundAnimated: Boolean = true,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -195,6 +218,10 @@ internal fun NodeChatContent(
     var showSchedule by remember { mutableStateOf(false) }
     var showBot by remember { mutableStateOf(false) }
     var showApi by remember { mutableStateOf(false) }
+    var showImportContact by remember { mutableStateOf(false) }
+    var importCode by remember { mutableStateOf("") }
+    var profileName by remember { mutableStateOf("") }
+    var onboardingDismissed by remember { mutableStateOf(false) }
     var scheduleText by remember { mutableStateOf("") }
     var scheduleMinutes by remember { mutableStateOf("30") }
     var botKeyword by remember { mutableStateOf("") }
@@ -443,6 +470,14 @@ internal fun NodeChatContent(
                                     onClick = { showAttach = false; showBot = true },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Il mio invito") },
+                                    onClick = { showAttach = false; showKeyboard = false; onShareInvite() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Aggiungi contatto") },
+                                    onClick = { showAttach = false; showKeyboard = false; showImportContact = true },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("API / MCP") },
                                     onClick = { showAttach = false; showApi = true },
                                 )
@@ -598,6 +633,61 @@ internal fun NodeChatContent(
                     }
                 },
                 confirmButton = { Button(onClick = { showApi = false }) { Text("Chiudi") } },
+            )
+        }
+        if (showImportContact) {
+            AlertDialog(
+                onDismissRequest = { showImportContact = false },
+                title = { Text("Aggiungi contatto") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Incolla il codice ricevuto da Scrivimi:")
+                        OutlinedTextField(
+                            value = importCode,
+                            onValueChange = { importCode = it },
+                            label = { Text("Codice invito") },
+                            maxLines = 5,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = importCode.isNotBlank(),
+                        onClick = {
+                            if (onImportContact(importCode)) {
+                                importCode = ""
+                                showImportContact = false
+                            }
+                        },
+                    ) { Text("Aggiungi") }
+                },
+                dismissButton = { Button(onClick = { showImportContact = false }) { Text("Annulla") } },
+            )
+        }
+        if (state.ready && state.profile == "Nodo" && !onboardingDismissed) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Come ti chiami?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Il nome è visibile solo ai contatti che aggiungi.")
+                        OutlinedTextField(
+                            value = profileName,
+                            onValueChange = { profileName = it.take(40) },
+                            label = { Text("Nome") },
+                            singleLine = true,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = profileName.isNotBlank(),
+                        onClick = {
+                            onSetProfile(profileName)
+                            onboardingDismissed = true
+                        },
+                    ) { Text("Continua") }
+                },
             )
         }
     }

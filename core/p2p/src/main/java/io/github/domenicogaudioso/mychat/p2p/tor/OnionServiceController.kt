@@ -12,6 +12,7 @@ import java.time.Instant
 class OnionServiceController(
     private val tor: TorStatus,
     private val identity: TransportIdentity,
+    private val keyStore: OnionKeyStore,
     private val virtualPort: Int = 80,
 ) : Closeable {
     val serverSocket = ServerSocket()
@@ -23,10 +24,12 @@ class OnionServiceController(
     }
 
     fun publish(): SignedDescriptor {
+        val storedKey = keyStore.read()
         val response = tor.service.torControlConnection.addOnion(
-            "NEW:ED25519-V3",
+            storedKey ?: "NEW:ED25519-V3",
             mapOf(virtualPort to "127.0.0.1:${serverSocket.localPort}"),
         )
+        if (storedKey == null) keyStore.write(response.getValue(TorControlCommands.HS_PRIVKEY))
         val id = response.getValue(TorControlCommands.HS_ADDRESS)
         serviceId = id
         val onionAddress = "$id.onion"

@@ -8,6 +8,7 @@ import io.github.domenicogaudioso.mychat.crypto.IdentityService
 import io.github.domenicogaudioso.mychat.crypto.SessionService
 import io.github.domenicogaudioso.mychat.p2p.FrameCodec
 import io.github.domenicogaudioso.mychat.p2p.HandshakeService
+import io.github.domenicogaudioso.mychat.p2p.tor.OnionKeyStore
 import io.github.domenicogaudioso.mychat.p2p.tor.OnionServiceController
 import io.github.domenicogaudioso.mychat.p2p.P2PConnection
 import io.github.domenicogaudioso.mychat.p2p.SignedDescriptor
@@ -113,6 +114,41 @@ object NodeRuntime {
                 )
             }
         }
+    }
+
+    fun setProfile(name: String) {
+        val clean = name.trim().take(40)
+        if (clean.isEmpty()) return
+        File(appContext.filesDir, "profile.txt").writeText(clean)
+        mutableState.value = mutableState.value.copy(profile = clean)
+    }
+
+    fun createContactInvite(): String? {
+        if (!mutableState.value.ready || !::ownDescriptor.isInitialized) return null
+        return runCatching {
+            val file = File(appContext.cacheDir, "contact-invite.json")
+            NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile)
+            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(file.readBytes())
+        }.getOrNull()
+    }
+
+    fun importContact(code: String): Boolean {
+        val payload = code.trim().substringAfter("data=", code.trim()).substringAfter("SCRIVIMI:", code.trim())
+        return runCatching {
+            val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(payload) }
+                .recoverCatching { java.util.Base64.getDecoder().decode(payload) }
+                .getOrThrow()
+            val file = File(appContext.filesDir, "contacts/incoming-${UUID.randomUUID()}.json")
+            file.parentFile?.mkdirs()
+            file.writeBytes(decoded)
+            val contact = NodeDescriptor.read(file)
+            if (contact.descriptor.deviceId == identity.deviceId) {
+                file.delete()
+                return false
+            }
+            file.renameTo(File(file.parentFile, "${contact.descriptor.deviceId}.json"))
+            true
+        }.getOrDefault(false)
     }
 
     fun scheduleMessage(text: String, delayMillis: Long) {
@@ -314,7 +350,7 @@ object NodeRuntime {
         sessions = SessionService(registration.store, localAddress)
         mutableState.value = mutableState.value.copy(status = "Avvio della connessione Tor…")
         tor = TorController(context).start()
-        onion = OnionServiceController(tor, identity)
+        onion = OnionServiceController(tor, identity, OnionKeyStore(context))
         onion.serverSocket.soTimeout = 0
         ownDescriptor = onion.publish()
         runCatching { tor.bootstrapPhase() }

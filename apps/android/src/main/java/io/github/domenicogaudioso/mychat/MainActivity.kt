@@ -22,6 +22,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(this, Intent(this, MyChatNetworkService::class.java))
         NodeRuntime.start(applicationContext)
         handleTestMessage(intent)
+        handleInvite(intent)
         setContent {
             MyChatTheme {
                 NodeChatScreen()
@@ -32,6 +33,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleTestMessage(intent)
+        handleInvite(intent)
+    }
+
+    private fun handleInvite(intent: Intent) {
+        val code = intent.data?.takeIf { it.scheme == "scrivimi" && it.host == "contact" }
+            ?.getQueryParameter("data")
+            ?: intent.getStringExtra("contact_code")
+            ?: return
+        lifecycleScope.launch {
+            NodeRuntime.state.first { it.ready }
+            NodeRuntime.importContact(code)
+        }
     }
 
     private fun handleTestMessage(intent: Intent) {
