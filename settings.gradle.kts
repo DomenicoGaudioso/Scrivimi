@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MyChat"
+rootProject.name = "Scrivimi"
 
 include(":apps:android")
 include(":core:protocol")
