@@ -35,17 +35,19 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleInvite(intent: Intent) {
-        val code = intent.data?.takeIf { it.scheme == "scrivimi" && it.host == "contact" }
-            ?.getQueryParameter("data")
-            ?: intent.getStringExtra("contact_code")
-            ?: return
+        val uri = intent.data
+        val code = when {
+            uri?.scheme == "scrivimi" && uri.host == "contact" -> uri.getQueryParameter("data")
+            uri?.scheme == "https" && uri.host == "domenicogaudioso.github.io" ->
+                uri.fragment?.let { it.substringAfter("data=", it).takeIf(String::isNotBlank) }
+            else -> null
+        } ?: intent.getStringExtra("contact_code") ?: return
         lifecycleScope.launch {
             NodeRuntime.state.first { it.ready }
             NodeRuntime.importContact(code)
         }
     }
-
-    }
+}
 
 @Preview
 @Composable

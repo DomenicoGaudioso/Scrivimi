@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -39,11 +39,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -59,7 +62,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,24 +76,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import io.github.domenicogaudioso.mychat.R
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val ScreenBackground = Color(0xFF07161E)
 private val Panel = Color(0xFF102832)
@@ -101,6 +112,21 @@ internal fun filterContacts(contacts: List<NodeContact>, query: String): List<No
     val search = query.trim()
     if (search.isEmpty()) return contacts
     return contacts.filter { it.profile.contains(search, ignoreCase = true) }
+}
+
+internal fun filterThreads(threads: List<NodeThread>, query: String): List<NodeThread> {
+    val search = query.trim()
+    if (search.isEmpty()) return threads
+    return threads.filter {
+        it.profile.contains(search, ignoreCase = true) || it.lastText.contains(search, ignoreCase = true)
+    }
+}
+
+private fun formatTime(millis: Long): String {
+    if (millis <= 0L) return ""
+    val recent = System.currentTimeMillis() - millis < 24 * 3_600_000L
+    val format = SimpleDateFormat(if (recent) "HH:mm" else "dd/MM/yy", Locale.ITALY)
+    return format.format(Date(millis))
 }
 
 @Composable
@@ -119,6 +145,9 @@ fun NodeChatScreen() {
     val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(NodeRuntime::sendMedia)
     }
+    val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let(NodeRuntime::importContact)
+    }
     var cameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var cameraVideoUri by remember { mutableStateOf<Uri?>(null) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
@@ -133,13 +162,13 @@ fun NodeChatScreen() {
         File.createTempFile("scrivimi-", extension, context.cacheDir),
     )
     fun shareInviteCode(code: String, name: String?) {
-        val link = "scrivimi://contact?data=$code"
+        val link = InviteLink.https(code)
         val text = buildString {
             append("Ciao")
             if (!name.isNullOrBlank()) append(" ").append(name)
-            append(", ti invito su Scrivimi. Installa l'app da ")
-            append("https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk")
-            append("\nDopo l'installazione tocca questo collegamento per collegarci:\n")
+            append(", ti invito su Scrivimi, la chat privata che non usa server.\nInstalla l'app: ")
+            append(InviteLink.APK)
+            append("\nPoi apri questo link per collegarci:\n")
             append(link)
         }
         context.startActivity(
@@ -156,6 +185,7 @@ fun NodeChatScreen() {
         state = state,
         onSend = NodeRuntime::send,
         onSelectContact = NodeRuntime::selectContact,
+        onBack = NodeRuntime::clearSelection,
         onPickPhoto = { photoPicker.launch("image/*") },
         onSyncContacts = {
             if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
@@ -166,6 +196,15 @@ fun NodeChatScreen() {
         },
         onInvite = { contact ->
             NodeRuntime.createContactInvite()?.let { shareInviteCode(it, contact.name) }
+        },
+        onScanQr = {
+            qrScanner.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Inquadra il QR di un contatto Scrivimi")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(true),
+            )
         },
         onPickMedia = {
             mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
@@ -196,9 +235,11 @@ internal fun NodeChatContent(
     state: NodeUiState,
     onSend: (String) -> Unit,
     onSelectContact: (String) -> Unit = {},
+    onBack: () -> Unit = {},
     onPickPhoto: () -> Unit = {},
     onSyncContacts: () -> Unit = {},
     onInvite: (AddressBookContact) -> Unit = {},
+    onScanQr: () -> Unit = {},
     onPickMedia: () -> Unit = {},
     onPickDocument: () -> Unit = {},
     onTakePhoto: () -> Unit = {},
@@ -216,8 +257,8 @@ internal fun NodeChatContent(
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
-    var showKeyboard by remember { mutableStateOf(false) }
-    var keyboardTarget by remember { mutableStateOf("draft") }
+    var showChatMenu by remember { mutableStateOf(false) }
+    var showNewContact by remember { mutableStateOf(false) }
     var showSchedule by remember { mutableStateOf(false) }
     var showBot by remember { mutableStateOf(false) }
     var showApi by remember { mutableStateOf(false) }
@@ -234,7 +275,7 @@ internal fun NodeChatContent(
     var botKeyword by remember { mutableStateOf("") }
     var botReply by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val pasteIntoActiveField: () -> Unit = {
+    val pasteIntoDraft: () -> Unit = {
         val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
         val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
         val uri = item?.uri
@@ -242,26 +283,20 @@ internal fun NodeChatContent(
             NodeRuntime.sendMedia(uri)
         } else {
             val text = item?.coerceToText(context)?.toString().orEmpty().take(20_000)
-            if (text.isNotEmpty()) {
-                if (keyboardTarget == "search") {
-                    query += text.replace('\n', ' ').replace('\r', ' ')
-                } else {
-                    draft += text
-                }
-            }
+            if (text.isNotEmpty()) draft += text
         }
     }
-
     val openInvite: () -> Unit = {
         onCreateInvite()?.let {
             inviteCode = it
             showInvite = true
         }
     }
-    val inviteLink = if (inviteCode.isBlank()) "" else "scrivimi://contact?data=$inviteCode"
+    val inviteLink = if (inviteCode.isBlank()) "" else InviteLink.https(inviteCode)
     val inviteQr = remember(inviteLink) {
-        if (inviteLink.isBlank()) null else generateQrCode(inviteLink, 720)
+        if (inviteLink.isBlank()) null else generateQrCode(inviteLink, 840)
     }
+    val selectedThread = state.threads.firstOrNull { it.deviceId == state.selectedContactId }
 
     Box(modifier = Modifier.fillMaxSize().background(ScreenBackground)) {
         ThreeBodyBackground(animate = backgroundAnimated)
@@ -279,328 +314,97 @@ internal fun NodeChatContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding(),
+                .safeDrawingPadding()
+                .imePadding(),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_mychat_mark),
-                        contentDescription = "Scrivimi",
-                        modifier = Modifier.size(46.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            state.profile,
-                            color = PrimaryText,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            if (state.ready) "${state.contacts} contatti · Spazio privato attivo" else state.status,
-                            color = SecondaryText,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                    ProfilePhotoButton(
-                        avatar = state.avatar,
-                        profile = state.profile,
-                        onClick = onPickPhoto,
-                    )
-                }
-                Spacer(Modifier.height(18.dp))
-                Surface(
-                    color = Panel,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("search_input")
-                        .clickable {
-                            keyboardTarget = "search"
-                            showKeyboard = true
-                            showEmoji = false
-                        },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = SecondaryText)
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            query.ifEmpty { "Cerca contatti" },
-                            color = if (query.isEmpty()) SecondaryText else PrimaryText,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("search_value"),
-                        )
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Cancella ricerca")
-                            }
-                        }
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = query.isNotBlank()) {
-                ContactSearchResults(
-                    contacts = filterContacts(state.contactList, query),
-                    onSelect = {
-                        onSelectContact(it)
-                        query = ""
-                        showKeyboard = false
-                    },
+            if (selectedThread == null) {
+                ChatListView(
+                    state = state,
+                    query = query,
+                    onQueryChange = { query = it },
+                    onOpenThread = onSelectContact,
+                    onNewContact = { showNewContact = true },
+                    onSyncContacts = onSyncContacts,
+                    onInvite = onInvite,
+                    onPickPhoto = onPickPhoto,
                 )
-            }
-
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = openInvite) { Text("Invita QR", color = Accent) }
-                    TextButton(onClick = { showImportContact = true }) { Text("Aggiungi", color = Accent) }
-                    TextButton(onClick = onSyncContacts) { Text("Rubrica", color = Accent) }
-                }
-                if (state.addressBook.isNotEmpty()) {
-                    Text(
-                        "${state.addressBook.count { it.hasMyChat }} su Scrivimi · " +
-                            "${state.addressBook.count { !it.hasMyChat }} da invitare",
-                        color = SecondaryText,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                    )
-                }
-            }
-            if (state.addressBook.any { !it.hasMyChat }) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.addressBook.filter { !it.hasMyChat }.take(12)) { contact ->
-                        Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(contact.name, color = PrimaryText, style = MaterialTheme.typography.bodySmall)
-                                TextButton(onClick = { onInvite(contact) }) {
-                                    Text("Invita", color = Accent)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (state.threads.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.threads, key = { it.deviceId }) { thread ->
-                        val selected = thread.deviceId == state.selectedContactId
-                        Surface(
-                            color = if (selected) Accent else Panel,
-                            contentColor = if (selected) ScreenBackground else PrimaryText,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.clickable { onSelectContact(thread.deviceId) },
-                        ) {
-                            Text(
-                                thread.profile,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    val selectedProfile = state.threads.firstOrNull { it.deviceId == state.selectedContactId }?.profile
-                    Text(
-                        selectedProfile?.let { "Chat con $it" } ?: "Scegli un contatto",
-                        color = PrimaryText,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "${state.pending} in attesa · Chat privata cifrata",
-                        color = SecondaryText,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-
-            if (state.messages.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(36.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        "Nessun messaggio",
-                        color = PrimaryText,
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (state.ready) "Scrivi il primo messaggio o scegli un'emoji." else state.status,
-                        color = SecondaryText,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
             } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(state.messages, key = { it.id }) { message ->
-                        MessageBubble(message, onLongClick = { messageToDelete = message })
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = showEmoji) {
-                EmojiPicker(onSelect = { draft += it })
-            }
-
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            IconButton(onClick = { showAttach = true }) {
-                                Icon(Icons.Filled.Add, contentDescription = "Allega", tint = Accent)
-                            }
-                            DropdownMenu(expanded = showAttach, onDismissRequest = { showAttach = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Foto o video dalla galleria") },
-                                    onClick = { showAttach = false; showKeyboard = false; onPickMedia() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Documento") },
-                                    onClick = { showAttach = false; showKeyboard = false; onPickDocument() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Incolla") },
-                                    onClick = { showAttach = false; pasteIntoActiveField() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Tastiera") },
-                                    onClick = {
-                                        showAttach = false
-                                        keyboardTarget = "draft"
-                                        showKeyboard = true
-                                        showEmoji = false
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Emoji") },
-                                    onClick = {
-                                        showAttach = false
-                                        showKeyboard = false
-                                        showEmoji = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Scatta foto") },
-                                    onClick = { showAttach = false; showKeyboard = false; onTakePhoto() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Registra video") },
-                                    onClick = { showAttach = false; showKeyboard = false; onRecordVideo() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Programma messaggio") },
-                                    onClick = {
-                                        showAttach = false
-                                        scheduleText = draft
-                                        showSchedule = true
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Risposta automatica") },
-                                    onClick = { showAttach = false; showBot = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Il mio invito") },
-                                    onClick = {
-                                        showAttach = false
-                                        showKeyboard = false
-                                        openInvite()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Aggiungi contatto") },
-                                    onClick = { showAttach = false; showKeyboard = false; showImportContact = true },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("API / MCP") },
-                                    onClick = { showAttach = false; showApi = true },
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 52.dp, max = 164.dp)
-                                .testTag("message_input")
-                                .clickable {
-                                    keyboardTarget = "draft"
-                                    showKeyboard = true
-                                    showEmoji = false
-                                }
-                                .padding(horizontal = 10.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Text(
-                                draft.ifEmpty { "Messaggio" },
-                                color = if (draft.isEmpty()) SecondaryText else PrimaryText,
-                                maxLines = 6,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    enabled = state.ready && draft.isNotBlank(),
-                    onClick = {
+                ChatView(
+                    state = state,
+                    thread = selectedThread,
+                    draft = draft,
+                    onDraftChange = { draft = it },
+                    showEmoji = showEmoji,
+                    onToggleEmoji = { showEmoji = !showEmoji },
+                    onEmojiSelect = { draft += it },
+                    showAttach = showAttach,
+                    onAttachChange = { showAttach = it },
+                    showChatMenu = showChatMenu,
+                    onChatMenuChange = { showChatMenu = it },
+                    onSend = {
                         onSend(draft)
                         draft = ""
                         showEmoji = false
                     },
-                    modifier = Modifier.size(52.dp),
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(0.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
-                ) {
-                    Icon(Icons.Filled.Send, contentDescription = "Invia messaggio")
-                }
-            }
-            if (showKeyboard) {
-                InAppKeyboard(
-                    onText = { text ->
-                        if (keyboardTarget == "search") query += text else draft += text
+                    onBack = {
+                        showEmoji = false
+                        showAttach = false
+                        onBack()
                     },
-                    onBackspace = {
-                        if (keyboardTarget == "search") query = removeLastCharacter(query) else draft = removeLastCharacter(draft)
+                    onPickMedia = onPickMedia,
+                    onPickDocument = onPickDocument,
+                    onTakePhoto = onTakePhoto,
+                    onRecordVideo = onRecordVideo,
+                    onPaste = pasteIntoDraft,
+                    onSchedule = {
+                        scheduleText = draft
+                        showSchedule = true
                     },
-                    onPaste = pasteIntoActiveField,
-                    onDone = { showKeyboard = false },
+                    onShowBot = { showBot = true },
+                    onShowApi = { showApi = true },
+                    onDeleteMessage = { messageToDelete = it },
                 )
             }
+        }
+        if (showNewContact) {
+            AlertDialog(
+                onDismissRequest = { showNewContact = false },
+                title = { Text("Nuovo contatto") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Scambia il QR con chi è vicino a te, oppure condividi il link di invito.",
+                            color = SecondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(
+                            onClick = { showNewContact = false; onScanQr() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+                        ) { Text("Scansiona QR") }
+                        Button(
+                            onClick = { showNewContact = false; openInvite() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = PanelLight, contentColor = PrimaryText),
+                        ) { Text("Mostra il mio QR") }
+                        Button(
+                            onClick = { showNewContact = false; showImportContact = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = PanelLight, contentColor = PrimaryText),
+                        ) { Text("Incolla codice invito") }
+                        Button(
+                            onClick = { showNewContact = false; onSyncContacts() },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = PanelLight, contentColor = PrimaryText),
+                        ) { Text("Sincronizza rubrica") }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { showNewContact = false }) { Text("Chiudi", color = Accent) } },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
+            )
         }
         if (showSchedule) {
             AlertDialog(
@@ -613,12 +417,14 @@ internal fun NodeChatContent(
                             onValueChange = { scheduleText = it },
                             label = { Text("Messaggio") },
                             maxLines = 4,
+                            colors = fieldColors(),
                         )
                         OutlinedTextField(
                             value = scheduleMinutes,
                             onValueChange = { scheduleMinutes = it.filter(Char::isDigit) },
                             label = { Text("Fra quanti minuti") },
                             singleLine = true,
+                            colors = fieldColors(),
                         )
                     }
                 },
@@ -633,6 +439,9 @@ internal fun NodeChatContent(
                     ) { Text("Programma") }
                 },
                 dismissButton = { Button(onClick = { showSchedule = false }) { Text("Annulla") } },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
         if (showBot) {
@@ -647,12 +456,14 @@ internal fun NodeChatContent(
                             onValueChange = { botKeyword = it },
                             label = { Text("Parola o frase") },
                             singleLine = true,
+                            colors = fieldColors(),
                         )
                         OutlinedTextField(
                             value = botReply,
                             onValueChange = { botReply = it },
                             label = { Text("Risposta") },
                             maxLines = 3,
+                            colors = fieldColors(),
                         )
                     }
                 },
@@ -668,6 +479,9 @@ internal fun NodeChatContent(
                     ) { Text("Attiva") }
                 },
                 dismissButton = { Button(onClick = { showBot = false }) { Text("Annulla") } },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
         if (showApi) {
@@ -688,6 +502,9 @@ internal fun NodeChatContent(
                     }
                 },
                 confirmButton = { Button(onClick = { showApi = false }) { Text("Chiudi") } },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
         messageToDelete?.let { message ->
@@ -702,6 +519,9 @@ internal fun NodeChatContent(
                     }) { Text("Elimina") }
                 },
                 dismissButton = { Button(onClick = { messageToDelete = null }) { Text("Annulla") } },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
         if (showInvite) {
@@ -719,17 +539,24 @@ internal fun NodeChatContent(
                                     bitmap = inviteQr,
                                     contentDescription = "QR code invito Scrivimi",
                                     modifier = Modifier
-                                        .padding(8.dp)
-                                        .size(250.dp),
+                                        .padding(10.dp)
+                                        .size(280.dp),
                                 )
                             }
+                            Text(
+                                "L'altra persona apre Scrivimi, tocca Nuovo contatto e Scansiona QR.",
+                                color = SecondaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                            )
+                        } else {
+                            Text(
+                                "QR non disponibile per questo invito: usa Condividi link.",
+                                color = SecondaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                            )
                         }
-                        Text(
-                            "L'altra persona può scansionare il QR oppure aprire il link che condividi.",
-                            color = SecondaryText,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                        )
                     }
                 },
                 confirmButton = {
@@ -741,6 +568,9 @@ internal fun NodeChatContent(
                             ?.setPrimaryClip(ClipData.newPlainText("Invito Scrivimi", inviteLink))
                     }) { Text("Copia link") }
                 },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
         if (showImportContact) {
@@ -749,12 +579,13 @@ internal fun NodeChatContent(
                 title = { Text("Aggiungi contatto") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Incolla il codice ricevuto da Scrivimi:")
+                        Text("Incolla il link o il codice ricevuto da Scrivimi:")
                         OutlinedTextField(
                             value = importCode,
                             onValueChange = { importCode = it },
                             label = { Text("Codice invito") },
                             maxLines = 5,
+                            colors = fieldColors(),
                         )
                     }
                 },
@@ -770,6 +601,9 @@ internal fun NodeChatContent(
                     ) { Text("Aggiungi") }
                 },
                 dismissButton = { Button(onClick = { showImportContact = false }) { Text("Annulla") } },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
         if (state.ready && state.profile == "Nodo" && !onboardingDismissed) {
@@ -784,12 +618,14 @@ internal fun NodeChatContent(
                             onValueChange = { profileName = it.take(40) },
                             label = { Text("Nome") },
                             singleLine = true,
+                            colors = fieldColors(),
                         )
                         OutlinedTextField(
                             value = profilePhone,
                             onValueChange = { profilePhone = it },
                             label = { Text("Numero di telefono (facoltativo)") },
                             singleLine = true,
+                            colors = fieldColors(),
                         )
                         Text(
                             "Il numero serve solo a riconoscerti nella rubrica dei tuoi contatti.",
@@ -807,45 +643,465 @@ internal fun NodeChatContent(
                         },
                     ) { Text("Continua") }
                 },
+                containerColor = Panel,
+                titleContentColor = PrimaryText,
+                textContentColor = PrimaryText,
             )
         }
     }
 }
 
 @Composable
-private fun ContactSearchResults(contacts: List<NodeContact>, onSelect: (String) -> Unit) {
-    Surface(
-        color = Panel,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .heightIn(max = 240.dp),
-    ) {
-        if (contacts.isEmpty()) {
-            Text(
-                "Nessun contatto trovato",
-                color = SecondaryText,
-                modifier = Modifier.padding(20.dp),
-            )
-        } else {
-            LazyColumn(contentPadding = PaddingValues(8.dp)) {
-                items(contacts, key = { it.deviceId }) { contact ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(contact.deviceId) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ProfileAvatar(contact.profile, small = true)
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(contact.profile, color = PrimaryText, fontWeight = FontWeight.Medium)
-                            Text("Contatto sul dispositivo", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+private fun ChatListView(
+    state: NodeUiState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
+    onNewContact: () -> Unit,
+    onSyncContacts: () -> Unit,
+    onInvite: (AddressBookContact) -> Unit,
+    onPickPhoto: () -> Unit,
+) {
+    val visibleThreads = filterThreads(state.threads, query)
+    val bookEntries = state.addressBook.filter {
+        query.isBlank() || it.name.contains(query, ignoreCase = true) || it.phone.contains(query)
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.ic_mychat_mark),
+                    contentDescription = "Scrivimi",
+                    modifier = Modifier.size(42.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        state.profile,
+                        color = PrimaryText,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        if (state.ready) "${state.contacts} contatti · Spazio privato attivo" else state.status,
+                        color = SecondaryText,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                ProfilePhotoButton(
+                    avatar = state.avatar,
+                    profile = state.profile,
+                    onClick = onPickPhoto,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            TextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("search_input"),
+                placeholder = { Text("Cerca chat o contatti", color = SecondaryText) },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = SecondaryText) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cancella ricerca", tint = SecondaryText)
                         }
                     }
+                },
+                shape = RoundedCornerShape(18.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedTextColor = PrimaryText,
+                    unfocusedTextColor = PrimaryText,
+                    focusedContainerColor = Panel,
+                    unfocusedContainerColor = Panel,
+                    cursorColor = Accent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedPlaceholderColor = SecondaryText,
+                    unfocusedPlaceholderColor = SecondaryText,
+                ),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onNewContact,
+                    modifier = Modifier.testTag("new_contact_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Nuovo contatto", fontWeight = FontWeight.SemiBold)
                 }
+                Spacer(Modifier.width(10.dp))
+                TextButton(onClick = onSyncContacts) { Text("Rubrica", color = Accent) }
+            }
+        }
+        if (state.threads.isEmpty() && query.isBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(36.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "Nessuna chat",
+                    color = PrimaryText,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (state.ready) {
+                        "Aggiungi il primo contatto: scansiona il suo QR, mostra il tuo oppure invia un link di invito."
+                    } else {
+                        state.status
+                    },
+                    color = SecondaryText,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = onNewContact,
+                    enabled = state.ready,
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+                ) { Text("Aggiungi il primo contatto") }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                items(visibleThreads, key = { it.deviceId }) { thread ->
+                    ThreadRow(thread, onClick = { onOpenThread(thread.deviceId) })
+                }
+                if (visibleThreads.isEmpty() && query.isNotBlank()) {
+                    item {
+                        Text(
+                            "Nessuna chat trovata",
+                            color = SecondaryText,
+                            modifier = Modifier.padding(20.dp),
+                        )
+                    }
+                }
+                if (bookEntries.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Rubrica · ${state.addressBook.count { it.hasMyChat }} su Scrivimi",
+                            color = SecondaryText,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
+                        )
+                    }
+                    items(bookEntries, key = { "book-${it.phone}" }) { entry ->
+                        val thread = state.threads.firstOrNull {
+                            entry.phone.isNotBlank() && normalizePhone(it.phone) == normalizePhone(entry.phone)
+                        }
+                        AddressBookRow(
+                            entry = entry,
+                            onOpen = { thread?.let { onOpenThread(it.deviceId) } },
+                            onInvite = { onInvite(entry) },
+                            hasThread = thread != null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThreadRow(thread: NodeThread, onClick: () -> Unit) {
+    Surface(
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("thread_${thread.profile}"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProfileAvatar(thread.profile)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    thread.profile,
+                    color = PrimaryText,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    thread.lastText.ifBlank { "Nessun messaggio" },
+                    color = SecondaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    formatTime(thread.lastTime),
+                    color = SecondaryText,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+                if (thread.pending > 0) {
+                    Surface(
+                        color = Accent,
+                        shape = CircleShape,
+                        modifier = Modifier.padding(top = 4.dp),
+                    ) {
+                        Text(
+                            "${thread.pending}",
+                            color = ScreenBackground,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddressBookRow(
+    entry: AddressBookContact,
+    onOpen: () -> Unit,
+    onInvite: () -> Unit,
+    hasThread: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = hasThread, onClick = onOpen)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ProfileAvatar(entry.name, small = true)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(entry.name, color = PrimaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (entry.hasMyChat) "Su Scrivimi" else entry.phone,
+                color = if (entry.hasMyChat) Accent else SecondaryText,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (hasThread) {
+            TextButton(onClick = onOpen) { Text("Apri", color = Accent) }
+        } else {
+            TextButton(onClick = onInvite) { Text("Invita", color = Accent) }
+        }
+    }
+}
+
+@Composable
+private fun ChatView(
+    state: NodeUiState,
+    thread: NodeThread,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    showEmoji: Boolean,
+    onToggleEmoji: () -> Unit,
+    onEmojiSelect: (String) -> Unit,
+    showAttach: Boolean,
+    onAttachChange: (Boolean) -> Unit,
+    showChatMenu: Boolean,
+    onChatMenuChange: (Boolean) -> Unit,
+    onSend: () -> Unit,
+    onBack: () -> Unit,
+    onPickMedia: () -> Unit,
+    onPickDocument: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onRecordVideo: () -> Unit,
+    onPaste: () -> Unit,
+    onSchedule: () -> Unit,
+    onShowBot: () -> Unit,
+    onShowApi: () -> Unit,
+    onDeleteMessage: (NodeMessage) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(state.messages.size) {
+        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.size - 1)
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Surface(color = Panel, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("back_button")) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Torna alle chat",
+                        tint = PrimaryText,
+                    )
+                }
+                ProfileAvatar(thread.profile, small = true)
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        thread.profile,
+                        color = PrimaryText,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (state.pending > 0) "${state.pending} in attesa di invio" else "Chat cifrata end-to-end",
+                        color = SecondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Box {
+                    IconButton(onClick = { onChatMenuChange(true) }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Opzioni chat", tint = PrimaryText)
+                    }
+                    DropdownMenu(expanded = showChatMenu, onDismissRequest = { onChatMenuChange(false) }) {
+                        DropdownMenuItem(
+                            text = { Text("Programma messaggio") },
+                            onClick = { onChatMenuChange(false); onSchedule() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Risposta automatica") },
+                            onClick = { onChatMenuChange(false); onShowBot() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("API / MCP") },
+                            onClick = { onChatMenuChange(false); onShowApi() },
+                        )
+                    }
+                }
+            }
+        }
+        if (state.messages.isEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(36.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    "Nessun messaggio",
+                    color = PrimaryText,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Scrivi il primo messaggio qui sotto.",
+                    color = SecondaryText,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(state.messages, key = { it.id }) { message ->
+                    MessageBubble(message, onLongClick = { onDeleteMessage(message) })
+                }
+            }
+        }
+        AnimatedVisibility(visible = showEmoji) {
+            EmojiPicker(onSelect = onEmojiSelect)
+        }
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Surface(
+                color = Panel,
+                shape = RoundedCornerShape(24.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box {
+                        IconButton(onClick = { onAttachChange(true) }) {
+                            Icon(Icons.Filled.Add, contentDescription = "Allega", tint = Accent)
+                        }
+                        DropdownMenu(expanded = showAttach, onDismissRequest = { onAttachChange(false) }) {
+                            DropdownMenuItem(
+                                text = { Text("Foto o video dalla galleria") },
+                                onClick = { onAttachChange(false); onPickMedia() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Documento") },
+                                onClick = { onAttachChange(false); onPickDocument() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Scatta foto") },
+                                onClick = { onAttachChange(false); onTakePhoto() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Registra video") },
+                                onClick = { onAttachChange(false); onRecordVideo() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Incolla") },
+                                onClick = { onAttachChange(false); onPaste() },
+                            )
+                        }
+                    }
+                    IconButton(onClick = onToggleEmoji, modifier = Modifier.testTag("emoji_button")) {
+                        Text("😀", fontSize = 21.sp)
+                    }
+                    TextField(
+                        value = draft,
+                        onValueChange = onDraftChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp, max = 164.dp)
+                            .testTag("message_input"),
+                        placeholder = { Text("Messaggio", color = SecondaryText) },
+                        maxLines = 6,
+                        colors = TextFieldDefaults.colors(
+                            focusedTextColor = PrimaryText,
+                            unfocusedTextColor = PrimaryText,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            cursorColor = Accent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedPlaceholderColor = SecondaryText,
+                            unfocusedPlaceholderColor = SecondaryText,
+                        ),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                enabled = state.ready && draft.isNotBlank(),
+                onClick = onSend,
+                modifier = Modifier.size(52.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(0.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+            ) {
+                Icon(Icons.Filled.Send, contentDescription = "Invia messaggio")
             }
         }
     }
@@ -887,7 +1143,10 @@ private fun EmojiPicker(onSelect: (String) -> Unit) {
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
                 items(emojiCategories[selectedCategory].emojis) { emoji ->
-                    IconButton(onClick = { onSelect(emoji) }) {
+                    IconButton(
+                        onClick = { onSelect(emoji) },
+                        modifier = Modifier.testTag("emoji_item_$emoji"),
+                    ) {
                         Text(emoji, fontSize = 24.sp)
                     }
                 }

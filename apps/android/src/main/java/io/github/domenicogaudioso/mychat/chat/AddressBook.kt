@@ -24,7 +24,7 @@ fun matchAddressBook(
     }
 }
 
-private fun normalizePhone(value: String): String = value.filter(Char::isDigit).takeLast(10)
+fun normalizePhone(value: String): String = value.filter(Char::isDigit).takeLast(10)
 
 fun readAddressBook(context: Context): List<AddressBookContact> {
     val contacts = linkedMapOf<String, AddressBookContact>()

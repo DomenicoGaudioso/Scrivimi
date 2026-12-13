@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invito Scrivimi</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #07161e; color: #f0fdfa;
+    min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    background: #102832; border-radius: 22px; padding: 32px 26px;
+    max-width: 420px; width: 100%; text-align: center;
+    box-shadow: 0 18px 50px rgba(0,0,0,.45);
+  }
+  .mark {
+    width: 74px; height: 74px; margin: 0 auto 18px; border-radius: 20px;
+    background: linear-gradient(135deg, #2dd4bf, #0f766e);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 38px; font-weight: 700; color: #07161e;
+  }
+  h1 { font-size: 22px; margin-bottom: 10px; }
+  p { color: #9cb7c0; font-size: 15px; line-height: 1.5; margin-bottom: 18px; }
+  .btn {
+    display: block; width: 100%; padding: 15px; margin-bottom: 12px;
+    border-radius: 14px; border: none; font-size: 16px; font-weight: 600;
+    text-decoration: none; cursor: pointer;
+  }
+  .primary { background: #2dd4bf; color: #07161e; }
+  .secondary { background: #173641; color: #f0fdfa; }
+  .note { font-size: 13px; color: #9cb7c0; margin-top: 6px; }
+  #stato { font-size: 14px; color: #2dd4bf; min-height: 20px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="mark">S</div>
+  <h1>Qualcuno ti invita su Scrivimi</h1>
+  <p>Scrivimi è una chat privata: i messaggi restano cifrati sui telefoni, senza server che li conservano.</p>
+  <div id="stato"></div>
+  <a id="apri" class="btn primary" href="#">Apri Scrivimi</a>
+  <a class="btn secondary" href="https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk">Scarica l'app (Android)</a>
+  <button id="copia" class="btn secondary" type="button">Copia codice invito</button>
+  <p class="note">Dopo l'installazione, torna su questa pagina e tocca «Apri Scrivimi»: il contatto viene aggiunto da solo.</p>
+</div>
+<script>
+(function () {
+  var hash = location.hash.replace(/^#/, "");
+  var payload = hash.indexOf("data=") === 0 ? hash.slice(5) : hash;
+  var deep = "scrivimi://contact?data=" + payload;
+  var apri = document.getElementById("apri");
+  var stato = document.getElementById("stato");
+  if (!payload) {
+    stato.textContent = "Questo link non contiene un codice invito.";
+    apri.style.display = "none";
+    document.getElementById("copia").style.display = "none";
+    return;
+  }
+  apri.href = deep;
+  document.getElementById("copia").addEventListener("click", function () {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(deep).then(function () {
+        stato.textContent = "Codice copiato: incollalo in Scrivimi, Nuovo contatto, Incolla codice invito.";
+      });
+    } else {
+      window.prompt("Copia il codice:", deep);
+    }
+  });
+  setTimeout(function () {
+    var frame = document.createElement("iframe");
+    frame.style.display = "none";
+    frame.src = deep;
+    document.body.appendChild(frame);
+    stato.textContent = "Se Scrivimi è installata si apre da sola. Altrimenti scaricala qui sotto.";
+    setTimeout(function () { frame.remove(); }, 2500);
+  }, 400);
+})();
+</script>
+</body>
+</html>

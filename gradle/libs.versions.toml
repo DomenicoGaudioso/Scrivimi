@@ -72,6 +72,7 @@ desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version = "2
 tor-android = { module = "info.guardianproject:tor-android", version.ref = "torAndroid" }
 eddsa = { module = "net.i2p.crypto:eddsa", version = "0.3.0" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
