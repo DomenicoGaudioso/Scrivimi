@@ -1,5 +1,7 @@
 # Scrivimi
 
+[Scarica Scrivimi per Android](https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk)
+
 Scrivimi è un progetto di messaggistica Android privata, con archivio locale cifrato e consegna peer-to-peer. Il servizio di identità gestisce account e chiavi pubbliche senza ospitare messaggi, allegati, immagini di profilo o cronologie.
 
 ## API e MCP
