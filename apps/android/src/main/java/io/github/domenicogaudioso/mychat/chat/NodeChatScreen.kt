@@ -1,6 +1,7 @@
 package io.github.domenicogaudioso.mychat.chat
 
 import android.Manifest
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -132,8 +133,7 @@ fun NodeChatScreen() {
         "${context.packageName}.fileprovider",
         File.createTempFile("scrivimi-", extension, context.cacheDir),
     )
-    fun shareInvite(name: String?) {
-        val code = NodeRuntime.createContactInvite() ?: return
+    fun shareInviteCode(code: String, name: String?) {
         val link = "scrivimi://contact?data=$code"
         val text = buildString {
             append("Ciao")
@@ -165,7 +165,9 @@ fun NodeChatScreen() {
                 contactsPermission.launch(Manifest.permission.READ_CONTACTS)
             }
         },
-        onInvite = { contact -> shareInvite(contact.name) },
+        onInvite = { contact ->
+            NodeRuntime.createContactInvite()?.let { shareInviteCode(it, contact.name) }
+        },
         onPickMedia = {
             mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
@@ -183,7 +185,8 @@ fun NodeChatScreen() {
         onSchedule = NodeRuntime::scheduleMessage,
         onAddBot = NodeRuntime::addBotRule,
         onSetProfile = NodeRuntime::setProfile,
-        onShareInvite = { shareInvite(null) },
+        onCreateInvite = NodeRuntime::createContactInvite,
+        onShareInvite = { code -> shareInviteCode(code, null) },
         onImportContact = NodeRuntime::importContact,
         onDeleteMessage = NodeRuntime::deleteMessage,
     )
@@ -204,7 +207,8 @@ internal fun NodeChatContent(
     onSchedule: (String, Long) -> Unit = { _, _ -> },
     onAddBot: (String, String) -> Unit = { _, _ -> },
     onSetProfile: (String, String) -> Unit = { _, _ -> },
-    onShareInvite: () -> Unit = {},
+    onCreateInvite: () -> String? = { null },
+    onShareInvite: (String) -> Unit = {},
     onImportContact: (String) -> Boolean = { false },
     onDeleteMessage: (String) -> Unit = {},
     backgroundAnimated: Boolean = true,
@@ -219,6 +223,8 @@ internal fun NodeChatContent(
     var showBot by remember { mutableStateOf(false) }
     var showApi by remember { mutableStateOf(false) }
     var showImportContact by remember { mutableStateOf(false) }
+    var showInvite by remember { mutableStateOf(false) }
+    var inviteCode by remember { mutableStateOf("") }
     var importCode by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
     var profilePhone by remember { mutableStateOf("") }
@@ -245,6 +251,11 @@ internal fun NodeChatContent(
                 }
             }
         }
+    }
+
+    val inviteLink = if (inviteCode.isBlank()) "" else "scrivimi://contact?data=$inviteCode"
+    val inviteQr = remember(inviteLink) {
+        if (inviteLink.isBlank()) null else generateQrCode(inviteLink, 720)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(ScreenBackground)) {
@@ -503,7 +514,14 @@ internal fun NodeChatContent(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Il mio invito") },
-                                    onClick = { showAttach = false; showKeyboard = false; onShareInvite() },
+                                    onClick = {
+                                        showAttach = false
+                                        showKeyboard = false
+                                        onCreateInvite()?.let {
+                                            inviteCode = it
+                                            showInvite = true
+                                        }
+                                    },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Aggiungi contatto") },
@@ -682,6 +700,45 @@ internal fun NodeChatContent(
                     }) { Text("Elimina") }
                 },
                 dismissButton = { Button(onClick = { messageToDelete = null }) { Text("Annulla") } },
+            )
+        }
+        if (showInvite) {
+            AlertDialog(
+                onDismissRequest = { showInvite = false },
+                title = { Text("Il mio invito") },
+                text = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (inviteQr != null) {
+                            Surface(color = Color.White, shape = RoundedCornerShape(12.dp)) {
+                                Image(
+                                    bitmap = inviteQr,
+                                    contentDescription = "QR code invito Scrivimi",
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .size(250.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            "L'altra persona può scansionare il QR oppure aprire il link che condividi.",
+                            color = SecondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { onShareInvite(inviteCode) }) { Text("Condividi link") }
+                },
+                dismissButton = {
+                    Button(onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("Invito Scrivimi", inviteLink))
+                    }) { Text("Copia link") }
+                },
             )
         }
         if (showImportContact) {

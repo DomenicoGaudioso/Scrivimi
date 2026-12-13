@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.domenicogaudioso.mychat"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 7
-        versionName = "0.1.6"
+        versionCode = 8
+        versionName = "0.1.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -54,6 +54,7 @@ dependencies {
     implementation(project(":core:storage"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.eddsa)
+    implementation(libs.zxing.core)
     implementation(libs.libsignal.android)
     implementation(libs.libsignal.client)
     implementation(libs.protobuf.javalite)

@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +49,23 @@ class NodeChatKeyboardRobolectricTest {
     }
 
     @Test
+    fun inAppKeyboardWritesIntoMessageComposer() {
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(profile = "Io", ready = true),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_input").performClick()
+        compose.onNodeWithText("a").performClick()
+        compose.onNodeWithTag("message_input").assertTextEquals("a")
+    }
+
+    @Test
     fun inAppKeyboardPastesClipboardTextIntoSearch() {
         val clipboard = RuntimeEnvironment.getApplication()
             .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -65,6 +83,26 @@ class NodeChatKeyboardRobolectricTest {
         compose.onNodeWithTag("search_input").performClick()
         compose.onNodeWithText("Incolla").performClick()
         compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("testo incollato")
+    }
+
+    @Test
+    fun inviteDialogShowsQrCodeAndShareAction() {
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(profile = "Io", ready = true),
+                    onSend = {},
+                    onCreateInvite = { "A".repeat(1200) },
+                    onShareInvite = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Allega").performClick()
+        compose.onNodeWithText("Il mio invito").performClick()
+        compose.onNodeWithContentDescription("QR code invito Scrivimi").assertIsDisplayed()
+        compose.onNodeWithText("Condividi link").assertIsDisplayed()
     }
 
     @Test

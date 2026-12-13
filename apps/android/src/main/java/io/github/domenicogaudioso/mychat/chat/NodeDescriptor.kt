@@ -74,6 +74,52 @@ object NodeDescriptor {
         return ContactNode(descriptor, bundle, json.getString("profile"), json.optString("phone"))
     }
 
+    fun compactJson(file: File): String {
+        val source = JSONObject(file.readText())
+        return JSONObject().apply {
+            compactKeys.forEach { (longName, shortName) ->
+                if (longName == "port" || longName == "signalDeviceId") return@forEach
+                if (longName == "phone" && source.optString("phone").isBlank()) return@forEach
+                if (source.has(longName)) put(shortName, source.get(longName))
+            }
+        }.toString()
+    }
+
+    fun expandCompactJson(text: String): String? = runCatching {
+        val source = JSONObject(text)
+        if (!source.has("p") || !source.has("o")) return null
+        JSONObject().apply {
+            compactKeys.forEach { (longName, shortName) ->
+                if (source.has(shortName)) put(longName, source.get(shortName))
+            }
+            if (!has("port")) put("port", 80)
+            if (!has("signalDeviceId")) put("signalDeviceId", 1)
+            if (!has("phone")) put("phone", "")
+        }.toString()
+    }.getOrNull()
+
+    private val compactKeys = linkedMapOf(
+        "profile" to "p",
+        "phone" to "h",
+        "onion" to "o",
+        "port" to "r",
+        "deviceId" to "i",
+        "transportKey" to "k",
+        "publishedAt" to "t",
+        "descriptorSignature" to "s",
+        "registrationId" to "g",
+        "signalDeviceId" to "d",
+        "preKeyId" to "q",
+        "preKey" to "e",
+        "signedPreKeyId" to "q2",
+        "signedPreKey" to "e2",
+        "signedPreKeySignature" to "s2",
+        "identityKey" to "ik",
+        "kyberPreKeyId" to "q3",
+        "kyberPreKey" to "e3",
+        "kyberPreKeySignature" to "s3",
+    )
+
     private fun ByteArray.encoded(): String = Base64.getEncoder().encodeToString(this)
     private fun String.decoded(): ByteArray = Base64.getDecoder().decode(this)
 }

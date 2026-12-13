@@ -24,6 +24,7 @@ androidxSqlite = "2.7.0"
 ksp = "2.2.10-2.0.2"
 libsignal = "0.108.0"
 torAndroid = "0.4.8.16"
+zxing = "3.5.3"
 
 [libraries]
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
@@ -70,6 +71,7 @@ libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libs
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version = "2.1.4" }
 tor-android = { module = "info.guardianproject:tor-android", version.ref = "torAndroid" }
 eddsa = { module = "net.i2p.crypto:eddsa", version = "0.3.0" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

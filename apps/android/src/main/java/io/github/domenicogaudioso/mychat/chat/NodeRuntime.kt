@@ -132,7 +132,12 @@ object NodeRuntime {
         return runCatching {
             val file = File(appContext.cacheDir, "contact-invite.json")
             NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile, mutableState.value.phone)
-            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(file.readBytes())
+            val compact = NodeDescriptor.compactJson(file).toByteArray()
+            val compressed = java.io.ByteArrayOutputStream().use { output ->
+                java.util.zip.GZIPOutputStream(output).use { it.write(compact) }
+                output.toByteArray()
+            }
+            java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(compressed)
         }.getOrNull()
     }
 
@@ -148,9 +153,20 @@ object NodeRuntime {
             val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(payload) }
                 .recoverCatching { java.util.Base64.getDecoder().decode(payload) }
                 .getOrThrow()
+            val jsonBytes = if (decoded.size >= 2 && decoded[0] == 0x1f.toByte() && decoded[1] == 0x8b.toByte()) {
+                java.util.zip.GZIPInputStream(decoded.inputStream()).use { it.readBytes() }
+            } else {
+                decoded
+            }
+            val text = String(jsonBytes, Charsets.UTF_8)
+            val standard = if (text.contains("\"p\":") && text.contains("\"o\":")) {
+                NodeDescriptor.expandCompactJson(text) ?: return null
+            } else {
+                text
+            }
             val file = File(appContext.filesDir, "contacts/incoming-${UUID.randomUUID()}.json")
             file.parentFile?.mkdirs()
-            file.writeBytes(decoded)
+            file.writeText(standard)
             val contact = NodeDescriptor.read(file)
             if (contact.descriptor.deviceId == identity.deviceId) {
                 file.delete()
