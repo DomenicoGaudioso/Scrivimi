@@ -58,6 +58,9 @@ interface AttachmentDao {
 
     @Query("SELECT * FROM attachments WHERE messageId = :messageId")
     suspend fun forMessage(messageId: String): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments WHERE conversationId = :conversationId AND complete = 1")
+    suspend fun forConversation(conversationId: String): List<AttachmentEntity>
 }
 
 @Dao

@@ -38,7 +38,7 @@ class P2PConnection(private val tor: TorStatus) {
         if (!signature.verify(descriptor.signature)) throw PeerAuthenticationException("Invalid onion descriptor")
         val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", tor.socksPort))
         val socket = Socket(proxy)
-        socket.soTimeout = 60_000
+        socket.soTimeout = 180_000
         socket.connect(InetSocketAddress.createUnresolved(descriptor.onionAddress, descriptor.virtualPort), 60_000)
         val session = HandshakeService().connect(
             socket.getInputStream(),

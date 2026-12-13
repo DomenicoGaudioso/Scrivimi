@@ -4,7 +4,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -34,12 +38,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,7 +78,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import io.github.domenicogaudioso.mychat.R
+import java.io.File
 
 private val ScreenBackground = Color(0xFF07161E)
 private val Panel = Color(0xFF102832)
@@ -95,6 +107,22 @@ fun NodeChatScreen() {
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) NodeRuntime.syncAddressBook()
     }
+    val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(NodeRuntime::sendMedia)
+    }
+    var cameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraVideoUri by remember { mutableStateOf<Uri?>(null) }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        if (saved) cameraPhotoUri?.let(NodeRuntime::sendMedia)
+    }
+    val captureVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { saved ->
+        if (saved) cameraVideoUri?.let(NodeRuntime::sendMedia)
+    }
+    fun cameraUri(extension: String): Uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        File.createTempFile("scrivimi-", extension, context.cacheDir),
+    )
     NodeChatContent(
         state = state,
         onSend = NodeRuntime::send,
@@ -120,6 +148,21 @@ fun NodeChatScreen() {
                 ),
             )
         },
+        onPickMedia = {
+            mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },
+        onTakePhoto = {
+            val uri = cameraUri(".jpg")
+            cameraPhotoUri = uri
+            takePhoto.launch(uri)
+        },
+        onRecordVideo = {
+            val uri = cameraUri(".mp4")
+            cameraVideoUri = uri
+            captureVideo.launch(uri)
+        },
+        onSchedule = NodeRuntime::scheduleMessage,
+        onAddBot = NodeRuntime::addBotRule,
     )
 }
 
@@ -131,11 +174,23 @@ internal fun NodeChatContent(
     onPickPhoto: () -> Unit = {},
     onSyncContacts: () -> Unit = {},
     onInvite: (AddressBookContact) -> Unit = {},
+    onPickMedia: () -> Unit = {},
+    onTakePhoto: () -> Unit = {},
+    onRecordVideo: () -> Unit = {},
+    onSchedule: (String, Long) -> Unit = { _, _ -> },
+    onAddBot: (String, String) -> Unit = { _, _ -> },
     backgroundAnimated: Boolean = true,
 ) {
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
+    var showAttach by remember { mutableStateOf(false) }
+    var showSchedule by remember { mutableStateOf(false) }
+    var showBot by remember { mutableStateOf(false) }
+    var scheduleText by remember { mutableStateOf("") }
+    var scheduleMinutes by remember { mutableStateOf("30") }
+    var botKeyword by remember { mutableStateOf("") }
+    var botReply by remember { mutableStateOf("") }
 
     Box(modifier = Modifier.fillMaxSize().background(ScreenBackground)) {
         ThreeBodyBackground(animate = backgroundAnimated)
@@ -339,6 +394,37 @@ internal fun NodeChatContent(
             ) {
                 Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            IconButton(onClick = { showAttach = true }) {
+                                Icon(Icons.Filled.Add, contentDescription = "Allega", tint = Accent)
+                            }
+                            DropdownMenu(expanded = showAttach, onDismissRequest = { showAttach = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("Foto o video dalla galleria") },
+                                    onClick = { showAttach = false; onPickMedia() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Scatta foto") },
+                                    onClick = { showAttach = false; onTakePhoto() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Registra video") },
+                                    onClick = { showAttach = false; onRecordVideo() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Programma messaggio") },
+                                    onClick = {
+                                        showAttach = false
+                                        scheduleText = draft
+                                        showSchedule = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Risposta automatica") },
+                                    onClick = { showAttach = false; showBot = true },
+                                )
+                            }
+                        }
                         IconButton(onClick = { showEmoji = !showEmoji }) {
                             Icon(
                                 if (showEmoji) Icons.Filled.Close else Icons.Filled.Face,
@@ -375,6 +461,74 @@ internal fun NodeChatContent(
                     Icon(Icons.Filled.Send, contentDescription = "Invia messaggio")
                 }
             }
+        }
+        if (showSchedule) {
+            AlertDialog(
+                onDismissRequest = { showSchedule = false },
+                title = { Text("Programma messaggio") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = scheduleText,
+                            onValueChange = { scheduleText = it },
+                            label = { Text("Messaggio") },
+                            maxLines = 4,
+                        )
+                        OutlinedTextField(
+                            value = scheduleMinutes,
+                            onValueChange = { scheduleMinutes = it.filter(Char::isDigit) },
+                            label = { Text("Fra quanti minuti") },
+                            singleLine = true,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = scheduleText.isNotBlank() && (scheduleMinutes.toLongOrNull() ?: 0) > 0,
+                        onClick = {
+                            onSchedule(scheduleText, (scheduleMinutes.toLongOrNull() ?: 30) * 60_000)
+                            scheduleText = ""
+                            showSchedule = false
+                        },
+                    ) { Text("Programma") }
+                },
+                dismissButton = { Button(onClick = { showSchedule = false }) { Text("Annulla") } },
+            )
+        }
+        if (showBot) {
+            AlertDialog(
+                onDismissRequest = { showBot = false },
+                title = { Text("Risposta automatica") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Quando ricevo un messaggio che contiene:", color = SecondaryText)
+                        OutlinedTextField(
+                            value = botKeyword,
+                            onValueChange = { botKeyword = it },
+                            label = { Text("Parola o frase") },
+                            singleLine = true,
+                        )
+                        OutlinedTextField(
+                            value = botReply,
+                            onValueChange = { botReply = it },
+                            label = { Text("Risposta") },
+                            maxLines = 3,
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = botKeyword.isNotBlank() && botReply.isNotBlank(),
+                        onClick = {
+                            onAddBot(botKeyword, botReply)
+                            botKeyword = ""
+                            botReply = ""
+                            showBot = false
+                        },
+                    ) { Text("Attiva") }
+                },
+                dismissButton = { Button(onClick = { showBot = false }) { Text("Annulla") } },
+            )
         }
     }
 }
@@ -641,10 +795,65 @@ private fun MessageBubble(message: NodeMessage) {
                 bottomEnd = if (message.mine) 6.dp else 20.dp,
             ),
         ) {
-            Text(
-                message.text,
-                modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
-                style = MaterialTheme.typography.bodyLarge,
+            if (message.mediaPath != null) {
+                MediaPreview(message)
+            } else {
+                Text(
+                    message.text,
+                    modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPreview(message: NodeMessage) {
+    val file by produceState<File?>(initialValue = null, message.id) {
+        value = NodeRuntime.mediaFile(message.id, message.contentType)
+    }
+    val current = file
+    if (current == null) {
+        Box(
+            modifier = Modifier
+                .width(220.dp)
+                .height(160.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text("Apertura media…", color = SecondaryText) }
+        return
+    }
+    if (message.contentType == "VIDEO") {
+        AndroidView(
+            factory = { context ->
+                VideoView(context).apply {
+                    setVideoURI(Uri.fromFile(current))
+                    setMediaController(MediaController(context).also { it.setAnchorView(this) })
+                    setOnPreparedListener { it.isLooping = false }
+                }
+            },
+            modifier = Modifier
+                .width(250.dp)
+                .height(180.dp)
+                .clip(RoundedCornerShape(16.dp)),
+        )
+    } else {
+        val bitmap = remember(current.path) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(current.path, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) sample *= 2
+            BitmapFactory.decodeFile(current.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = message.text,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(250.dp)
+                    .height(190.dp)
+                    .clip(RoundedCornerShape(16.dp)),
             )
         }
     }

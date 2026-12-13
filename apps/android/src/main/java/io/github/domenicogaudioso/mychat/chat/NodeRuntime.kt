@@ -18,9 +18,11 @@ import io.github.domenicogaudioso.mychat.p2p.tor.TorStatus
 import io.github.domenicogaudioso.mychat.protocol.EnvelopeValidator
 import io.github.domenicogaudioso.mychat.protocol.proto.ContentType
 import io.github.domenicogaudioso.mychat.protocol.proto.Envelope
+import io.github.domenicogaudioso.mychat.protocol.proto.MediaContent
 import io.github.domenicogaudioso.mychat.protocol.proto.TextContent
 import io.github.domenicogaudioso.mychat.storage.DatabaseKeyProvider
 import io.github.domenicogaudioso.mychat.storage.MyChatDatabase
+import io.github.domenicogaudioso.mychat.storage.entity.AttachmentEntity
 import io.github.domenicogaudioso.mychat.storage.entity.ConversationEntity
 import io.github.domenicogaudioso.mychat.storage.entity.MessageEntity
 import io.github.domenicogaudioso.mychat.storage.entity.OutboxEntity
@@ -39,7 +41,14 @@ import java.util.UUID
 
 private const val CONVERSATION_ID = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
 
-data class NodeMessage(val id: String, val sender: String, val text: String, val mine: Boolean)
+data class NodeMessage(
+    val id: String,
+    val sender: String,
+    val text: String,
+    val mine: Boolean,
+    val contentType: String = "TEXT",
+    val mediaPath: String? = null,
+)
 data class NodeContact(val deviceId: String, val profile: String)
 data class NodeThread(val deviceId: String, val profile: String, val conversationId: String)
 
@@ -70,6 +79,8 @@ object NodeRuntime {
     private var started = false
     private lateinit var appContext: Context
     private lateinit var photoStore: ProfilePhotoStore
+    private lateinit var mediaVault: MediaVault
+    private lateinit var automationStore: AutomationStore
     private lateinit var database: MyChatDatabase
     private lateinit var registration: DeviceRegistration
     private lateinit var identityService: IdentityService
@@ -101,6 +112,24 @@ object NodeRuntime {
         }
     }
 
+    fun scheduleMessage(text: String, delayMillis: Long) {
+        val contactId = selectedContactId ?: return
+        if (text.isBlank()) return
+        val items = automationStore.schedules()
+        items.add(ScheduledMessage(newAutomationId(), contactId, text.trim(), System.currentTimeMillis() + delayMillis))
+        automationStore.saveSchedules(items)
+        mutableState.value = mutableState.value.copy(status = "Messaggio programmato")
+    }
+
+    fun addBotRule(keyword: String, reply: String) {
+        val contactId = selectedContactId ?: return
+        if (keyword.isBlank() || reply.isBlank()) return
+        val rules = automationStore.rules()
+        rules.add(BotRule(newAutomationId(), contactId, keyword.trim(), reply.trim()))
+        automationStore.saveRules(rules)
+        mutableState.value = mutableState.value.copy(status = "Risposta automatica attiva")
+    }
+
     fun syncAddressBook() {
         scope.launch {
             runCatching { readAddressBook(appContext) }
@@ -129,6 +158,81 @@ object NodeRuntime {
         scope.launch { sendNow(text.trim(), contactId) }
     }
 
+    fun sendMedia(uri: android.net.Uri) {
+        val contactId = selectedContactId ?: return
+        scope.launch {
+            runCatching { readPickedMedia(appContext, uri) }
+                .onSuccess { media -> sendMediaNow(media, contactId) }
+                .onFailure {
+                    mutableState.value = mutableState.value.copy(status = it.message ?: "Media non inviato")
+                    reportError("media-pick", it)
+                }
+        }
+    }
+
+    private suspend fun sendMediaNow(media: PickedMedia, contactId: String) {
+        val contact = synchronized(contacts) { contacts[contactId] } ?: return
+        val conversationId = privateConversationId(identity.deviceId, contactId)
+        val messageId = UUID.randomUUID().toString()
+        val sequence = nextSequence++
+        val timestamp = System.currentTimeMillis()
+        val contentType = if (media.isVideo) ContentType.VIDEO else ContentType.IMAGE
+        database.messageDao().insert(
+            MessageEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                senderDeviceId = identity.deviceId,
+                senderSequence = sequence,
+                lamport = sequence,
+                declaredTimestamp = timestamp,
+                contentType = contentType.name,
+                body = media.fileName,
+                ciphertext = byteArrayOf(),
+            ),
+        )
+        val attachment = mediaVault.store(messageId, media.bytes).copy(conversationId = conversationId)
+        database.attachmentDao().insert(attachment)
+        val payload = MediaContent.newBuilder()
+            .setKind(contentType.name)
+            .setMimeType(media.mimeType)
+            .setFileName(media.fileName)
+            .setData(com.google.protobuf.ByteString.copyFrom(media.bytes))
+            .build()
+            .toByteArray()
+        val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
+        if (!registration.store.containsSession(remote)) sessions.processPreKeyBundle(remote, contact.preKeyBundle)
+        val envelope = envelope(
+            conversationId,
+            messageId,
+            sequence,
+            timestamp,
+            sessions.encrypt(remote, payload).serialize(),
+            contentType,
+        )
+        database.outboxDao().insert(
+            OutboxEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                recipientDeviceId = contact.descriptor.deviceId,
+                envelope = envelope,
+                state = "PENDING",
+                attempts = 0,
+                nextAttemptAt = 0,
+                createdAt = timestamp,
+            ),
+        )
+        refreshMessages()
+    }
+
+    suspend fun mediaFile(messageId: String, kind: String): File? {
+        val attachment = database.attachmentDao().forMessage(messageId).firstOrNull() ?: return null
+        val extension = when {
+            kind == "VIDEO" -> "mp4"
+            else -> "jpg"
+        }
+        return mediaVault.temporaryFile(messageId, attachment.encryptedPath, extension)
+    }
+
     fun sendTest(profile: String?, text: String) {
         val contact = synchronized(contacts) {
             contacts.values.firstOrNull {
@@ -155,6 +259,8 @@ object NodeRuntime {
     private suspend fun initialize(context: Context) {
         appContext = context
         photoStore = ProfilePhotoStore(context)
+        mediaVault = MediaVault(context)
+        automationStore = AutomationStore(context)
         val profile = File(context.filesDir, "profile.txt").takeIf { it.exists() }
             ?.readText()?.trim()?.takeIf { it.isNotEmpty() } ?: "Nodo"
         mutableState.value = NodeUiState(
@@ -190,6 +296,7 @@ object NodeRuntime {
             .filter { it.senderDeviceId == identity.deviceId }.maxOfOrNull { it.senderSequence }?.plus(1) ?: 1
         scope.launch { acceptLoop() }
         scope.launch { outboxLoop(context) }
+        scope.launch { automationLoop() }
         mutableState.value = mutableState.value.copy(status = "Nodo attivo", ready = true)
         refreshMessages()
     }
@@ -293,6 +400,7 @@ object NodeRuntime {
         sequence: Long,
         timestamp: Long,
         ciphertext: ByteArray,
+        contentType: ContentType = ContentType.TEXT,
     ): ByteArray =
         Envelope.newBuilder()
             .setVersion(1)
@@ -302,7 +410,7 @@ object NodeRuntime {
             .setSenderSequence(sequence)
             .setLamport(sequence)
             .setDeclaredTimestamp(timestamp)
-            .setContentType(ContentType.TEXT)
+            .setContentType(contentType)
             .setCiphertext(ByteString.copyFrom(ciphertext))
             .build()
             .toByteArray()
@@ -320,7 +428,7 @@ object NodeRuntime {
 
     private suspend fun handleIncoming(socket: Socket) {
         socket.use { connection ->
-            connection.soTimeout = 60_000
+            connection.soTimeout = 180_000
             val session = HandshakeService().accept(
                 connection.getInputStream(),
                 connection.getOutputStream(),
@@ -334,7 +442,19 @@ object NodeRuntime {
             if (validated.conversationId != conversationId) return@use
             val remote = SignalProtocolAddress(session.peerDeviceId, 1)
             val plaintext = sessions.decrypt(remote, validated.envelope.ciphertext.toByteArray())
-            val text = TextContent.parseFrom(plaintext).text
+            val contentType = validated.contentType
+            val text: String
+            when (contentType) {
+                ContentType.TEXT -> text = TextContent.parseFrom(plaintext).text
+                ContentType.IMAGE, ContentType.VIDEO -> {
+                    val media = MediaContent.parseFrom(plaintext)
+                    val attachment = mediaVault.store(validated.id, media.data.toByteArray())
+                        .copy(conversationId = conversationId)
+                    database.attachmentDao().insert(attachment)
+                    text = media.fileName
+                }
+                else -> return@use
+            }
             runCatching {
                 database.messageDao().insert(
                     MessageEntity(
@@ -344,13 +464,14 @@ object NodeRuntime {
                         senderSequence = validated.senderSequence,
                         lamport = validated.lamport,
                         declaredTimestamp = validated.envelope.declaredTimestamp,
-                        contentType = "TEXT",
+                        contentType = contentType.name,
                         body = text,
                         ciphertext = validated.envelope.ciphertext.toByteArray(),
                     ),
                 )
             }
             FrameCodec().write(connection.getOutputStream(), "OK".toByteArray())
+            if (contentType == ContentType.TEXT) triggerBots(session.peerDeviceId, text)
             refreshMessages()
         }
     }
@@ -374,6 +495,36 @@ object NodeRuntime {
         }
     }
 
+    private suspend fun automationLoop() {
+        while (scope.isActive) {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val items = automationStore.schedules()
+                val due = items.filter { it.atMillis <= now }
+                if (due.isNotEmpty()) {
+                    automationStore.saveSchedules(items.filterNot { it in due })
+                    due.sortedBy { it.atMillis }.forEach { scheduled ->
+                        if (synchronized(contacts) { contacts.containsKey(scheduled.contactId) }) {
+                            sendNow(scheduled.text, scheduled.contactId)
+                        }
+                    }
+                }
+            }.onFailure { reportError("automation", it) }
+            delay(5_000)
+        }
+    }
+
+    private fun triggerBots(senderDeviceId: String, receivedText: String) {
+        val rule = automationStore.rules().firstOrNull {
+            it.contactId == senderDeviceId && receivedText.contains(it.keyword, ignoreCase = true)
+        } ?: return
+        scope.launch {
+            delay(400)
+            runCatching { sendNow(rule.reply, senderDeviceId) }
+                .onFailure { reportError("bot-reply", it) }
+        }
+    }
+
     private fun reportError(stage: String, error: Throwable) {
         Log.e("MyChatNode", stage, error)
         if (!::appContext.isInitialized) return
@@ -391,13 +542,22 @@ object NodeRuntime {
         val selected = selectedContactId
         val thread = synchronized(contacts) { contacts[selected] }
         val conversationId = thread?.let { privateConversationId(identity.deviceId, it.descriptor.deviceId) }
+        val attachments = conversationId?.let { database.attachmentDao().forConversation(it) }
+            .orEmpty().associateBy { it.messageId }
         val messages = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty().map {
             val sender = if (it.senderDeviceId == identity.deviceId) {
                 mutableState.value.profile
             } else {
                 synchronized(contacts) { contacts[it.senderDeviceId]?.profile } ?: it.senderDeviceId
             }
-            NodeMessage(it.messageId, sender, it.body.orEmpty(), it.senderDeviceId == identity.deviceId)
+            NodeMessage(
+                it.messageId,
+                sender,
+                it.body.orEmpty(),
+                it.senderDeviceId == identity.deviceId,
+                it.contentType,
+                attachments[it.messageId]?.encryptedPath,
+            )
         }
         val pending = conversationId?.let { id ->
             database.outboxDao().allPending().count { it.conversationId == id }

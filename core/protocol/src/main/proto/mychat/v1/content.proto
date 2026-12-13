@@ -10,6 +10,13 @@ message TextContent {
   string text = 1;
 }
 
+message MediaContent {
+  string kind = 1;
+  string mime_type = 2;
+  string file_name = 3;
+  bytes data = 4;
+}
+
 message ImageContent {
   bytes encryption_key = 1;
   string encrypted_file_id = 2;

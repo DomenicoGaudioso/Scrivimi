@@ -17,7 +17,7 @@ data class ValidatedEnvelope(val envelope: Envelope) {
 }
 
 class EnvelopeValidator(
-    private val maxEnvelopeBytes: Int = 1_048_576,
+    private val maxEnvelopeBytes: Int = 32 * 1024 * 1024,
     private val duplicateHistorySize: Int = 10_000,
 ) {
     private val seenIds = object : LinkedHashMap<String, Boolean>(duplicateHistorySize, 0.75f, true) {

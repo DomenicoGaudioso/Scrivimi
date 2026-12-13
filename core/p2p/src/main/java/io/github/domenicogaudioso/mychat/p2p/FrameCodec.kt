@@ -8,7 +8,7 @@ import java.io.OutputStream
 
 class FrameException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-class FrameCodec(private val maxFrameBytes: Int = 1_048_576) {
+class FrameCodec(private val maxFrameBytes: Int = 34 * 1024 * 1024) {
     @Synchronized
     fun write(output: OutputStream, frame: ByteArray) {
         if (frame.size > maxFrameBytes) throw FrameException("Frame exceeds size limit")
