@@ -1,0 +1,377 @@
+package io.github.domenicogaudioso.mychat.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val ScreenBackground = Color(0xFF07161E)
+private val Panel = Color(0xFF102832)
+private val PanelLight = Color(0xFF173641)
+private val Accent = Color(0xFF2DD4BF)
+private val Outgoing = Color(0xFF0F766E)
+private val PrimaryText = Color(0xFFF0FDFA)
+private val SecondaryText = Color(0xFF9CB7C0)
+
+internal fun filterContacts(contacts: List<NodeContact>, query: String): List<NodeContact> {
+    val search = query.trim()
+    if (search.isEmpty()) return contacts
+    return contacts.filter { it.profile.contains(search, ignoreCase = true) }
+}
+
+@Composable
+fun NodeChatScreen() {
+    val state by NodeRuntime.state.collectAsState()
+    NodeChatContent(state = state, onSend = NodeRuntime::send)
+}
+
+@Composable
+internal fun NodeChatContent(state: NodeUiState, onSend: (String) -> Unit) {
+    var draft by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var showEmoji by remember { mutableStateOf(false) }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = ScreenBackground) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .imePadding(),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ProfileAvatar(state.profile)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "MyChat",
+                            color = PrimaryText,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            if (state.ready) "${state.profile} · Spazio privato attivo" else state.status,
+                            color = SecondaryText,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    Surface(color = PanelLight, shape = CircleShape) {
+                        Text(
+                            "${state.contacts}",
+                            color = Accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Cerca contatti") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = "Cancella ricerca")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = fieldColors(),
+                )
+            }
+
+            AnimatedVisibility(visible = query.isNotBlank()) {
+                ContactSearchResults(filterContacts(state.contactList, query))
+            }
+
+            Row(
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Chat di prova", color = PrimaryText, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${state.pending} messaggi in attesa · Cifratura end-to-end",
+                        color = SecondaryText,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+
+            if (state.messages.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(36.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Surface(color = Panel, shape = CircleShape) {
+                        Text(
+                            "M",
+                            color = Accent,
+                            fontSize = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        "Le tue conversazioni, solo tue.",
+                        color = PrimaryText,
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (state.ready) "Scrivi il primo messaggio o scegli un'emoji." else state.status,
+                        color = SecondaryText,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(state.messages, key = { it.id }) { message ->
+                        MessageBubble(message)
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = showEmoji) {
+                EmojiPicker(onSelect = { draft += it })
+            }
+
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { showEmoji = !showEmoji }) {
+                            Icon(
+                                if (showEmoji) Icons.Filled.Close else Icons.Filled.Face,
+                                contentDescription = if (showEmoji) "Chiudi emoji" else "Apri emoji",
+                                tint = Accent,
+                            )
+                        }
+                        OutlinedTextField(
+                            value = draft,
+                            onValueChange = { draft = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("message_input"),
+                            placeholder = { Text("Messaggio") },
+                            maxLines = 4,
+                            shape = RoundedCornerShape(20.dp),
+                            colors = fieldColors(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    enabled = state.ready && draft.isNotBlank(),
+                    onClick = {
+                        onSend(draft)
+                        draft = ""
+                        showEmoji = false
+                    },
+                    modifier = Modifier.size(52.dp),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+                ) {
+                    Icon(Icons.Filled.Send, contentDescription = "Invia messaggio")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContactSearchResults(contacts: List<NodeContact>) {
+    Surface(
+        color = Panel,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .heightIn(max = 240.dp),
+    ) {
+        if (contacts.isEmpty()) {
+            Text(
+                "Nessun contatto trovato",
+                color = SecondaryText,
+                modifier = Modifier.padding(20.dp),
+            )
+        } else {
+            LazyColumn(contentPadding = PaddingValues(8.dp)) {
+                items(contacts, key = { it.deviceId }) { contact ->
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileAvatar(contact.profile, small = true)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(contact.profile, color = PrimaryText, fontWeight = FontWeight.Medium)
+                            Text("Contatto sul dispositivo", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiPicker(onSelect: (String) -> Unit) {
+    Surface(
+        color = Panel,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(7),
+            modifier = Modifier.height(190.dp),
+            contentPadding = PaddingValues(12.dp),
+        ) {
+            items(emojis) { emoji ->
+                IconButton(onClick = { onSelect(emoji) }) {
+                    Text(emoji, fontSize = 25.sp)
+                }
+            }
+        }
+    }
+}
+
+private val emojis = listOf(
+    "😀", "😃", "😄", "😁", "😂", "🥹", "😊",
+    "😍", "😘", "😎", "🤩", "🥳", "🤔", "🙃",
+    "👍", "👎", "👏", "🙌", "🙏", "🤝", "💪",
+    "❤️", "💙", "💚", "🔥", "✨", "🎉", "🎂",
+    "☕", "🍕", "🌞", "🌙", "⚽", "🎵", "✅",
+)
+
+@Composable
+private fun ProfileAvatar(profile: String, small: Boolean = false) {
+    Surface(color = PanelLight, shape = CircleShape, modifier = Modifier.size(if (small) 42.dp else 52.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                profile.firstOrNull()?.uppercase() ?: "M",
+                color = Accent,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (small) 17.sp else 21.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = PrimaryText,
+    unfocusedTextColor = PrimaryText,
+    focusedContainerColor = Panel,
+    unfocusedContainerColor = Panel,
+    focusedBorderColor = Accent,
+    unfocusedBorderColor = Color.Transparent,
+    focusedPlaceholderColor = SecondaryText,
+    unfocusedPlaceholderColor = SecondaryText,
+    focusedLeadingIconColor = Accent,
+    unfocusedLeadingIconColor = SecondaryText,
+    focusedTrailingIconColor = Accent,
+    unfocusedTrailingIconColor = SecondaryText,
+    cursorColor = Accent,
+)
+
+@Composable
+private fun MessageBubble(message: NodeMessage) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+    ) {
+        if (!message.mine) {
+            Text(
+                message.sender,
+                style = MaterialTheme.typography.labelSmall,
+                color = SecondaryText,
+                modifier = Modifier.padding(start = 10.dp, bottom = 3.dp),
+            )
+        }
+        Surface(
+            color = if (message.mine) Outgoing else PanelLight,
+            contentColor = PrimaryText,
+            shape = RoundedCornerShape(
+                topStart = 20.dp,
+                topEnd = 20.dp,
+                bottomStart = if (message.mine) 20.dp else 6.dp,
+                bottomEnd = if (message.mine) 6.dp else 20.dp,
+            ),
+        ) {
+            Text(
+                message.text,
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}

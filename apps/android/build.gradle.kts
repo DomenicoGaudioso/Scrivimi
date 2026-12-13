@@ -16,6 +16,17 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+    packaging {
+        jniLibs.excludes += setOf("**/libsignal_jni_testing.so", "lib/arm64-v8a/libsignal_jni_testing.so")
+        resources.excludes += setOf(
+            "libsignal_jni*.dylib",
+            "libsignal_jni_testing*.dylib",
+            "signal_jni*.dll",
+            "signal_jni_testing*.dll",
+        )
     }
 
     buildTypes {
@@ -28,6 +39,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions { jvmTarget = "17" }
@@ -37,6 +49,19 @@ android {
 
 dependencies {
     implementation(project(":core:p2p"))
+    implementation(project(":core:protocol"))
+    implementation(project(":core:crypto"))
+    implementation(project(":core:storage"))
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.eddsa)
+    implementation(libs.libsignal.android)
+    implementation(libs.libsignal.client)
+    implementation(libs.protobuf.javalite)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    implementation(libs.sqlcipher.android)
+    implementation(libs.androidx.sqlite)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.core)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)

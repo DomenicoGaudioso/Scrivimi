@@ -363,9 +363,11 @@ Una schermata di completamento conferma che MyChat è pronto. Non viene presenta
 
 - La navigazione principale usa componenti Material 3 familiari agli utenti Android.
 - La schermata iniziale mostra direttamente le conversazioni, con ricerca e azione evidente per iniziare una nuova chat.
+- La ricerca dei contatti filtra localmente i contatti già aggiunti e non invia query o voci della rubrica a un servizio esterno.
 - Le richieste sconosciute hanno un'area separata e un badge discreto.
 - Contatti, nuovo gruppo e scansione QR sono raggiungibili dalla stessa azione «Nuova chat».
 - Il compositore offre testo, fotocamera e galleria con azioni coerenti e immediate.
+- Un pannello emoji integrato inserisce caratteri Unicode nel messaggio senza servizi esterni e senza trasformarli in adesivi pubblici.
 - Immagine e nome del profilo sono modificabili con pochi passaggi e ritaglio integrato.
 - Le azioni distruttive richiedono conferma; quelle reversibili offrono annullamento quando possibile.
 - Le chat e le immagini già disponibili restano consultabili senza connessione.

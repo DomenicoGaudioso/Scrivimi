@@ -13,37 +13,50 @@ class IdentityService(
     private val context: Context,
     private val storeName: String,
 ) {
-    fun createDeviceIdentity(): DeviceRegistration {
-        val store = MyChatSignalStore.open(context, storeName)
-        val identity = store.getIdentityKeyPair()
+    private val store: MyChatSignalStore by lazy { MyChatSignalStore.open(context, storeName) }
+
+    fun createDeviceIdentity(): DeviceRegistration = DeviceRegistration(store, issuePreKeyBundle())
+
+    fun issuePreKeyBundle(): PreKeyBundle {
+        ensureSignedPreKey()
+        val id = store.nextPreKeyId()
         val preKey = ECKeyPair.generate()
-        val signedPreKey = ECKeyPair.generate()
         val kyberPreKey = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
         val timestamp = System.currentTimeMillis()
-        val signedSignature = identity.privateKey.calculateSignature(signedPreKey.publicKey.serialize())
-        val kyberSignature = identity.privateKey.calculateSignature(kyberPreKey.publicKey.serialize())
-        store.storePreKey(1, PreKeyRecord(1, preKey))
-        store.storeSignedPreKey(1, SignedPreKeyRecord(1, timestamp, signedPreKey, signedSignature))
-        store.storeKyberPreKey(1, KyberPreKeyRecord(1, timestamp, kyberPreKey, kyberSignature))
-        return DeviceRegistration(
-            store,
-            PreKeyBundle(
-                store.getLocalRegistrationId(),
-                1,
-                1,
-                preKey.publicKey,
-                1,
-                signedPreKey.publicKey,
-                signedSignature,
-                identity.publicKey,
-                1,
-                kyberPreKey.publicKey,
-                kyberSignature,
-            ),
+        val kyberSignature = store.getIdentityKeyPair().privateKey.calculateSignature(kyberPreKey.publicKey.serialize())
+        store.storePreKey(id, PreKeyRecord(id, preKey))
+        store.storeKyberPreKey(id, KyberPreKeyRecord(id, timestamp, kyberPreKey, kyberSignature))
+        val signedPreKey = store.loadSignedPreKey(SIGNED_PRE_KEY_ID)
+        return PreKeyBundle(
+            store.getLocalRegistrationId(),
+            1,
+            id,
+            preKey.publicKey,
+            SIGNED_PRE_KEY_ID,
+            signedPreKey.keyPair.publicKey,
+            signedPreKey.signature,
+            store.getIdentityKeyPair().publicKey,
+            id,
+            kyberPreKey.publicKey,
+            kyberSignature,
         )
     }
 
-    fun openStore(): MyChatSignalStore = MyChatSignalStore.open(context, storeName)
+    fun openStore(): MyChatSignalStore = store
+
+    private fun ensureSignedPreKey() {
+        if (store.containsSignedPreKey(SIGNED_PRE_KEY_ID)) return
+        val signedPreKey = ECKeyPair.generate()
+        val signature = store.getIdentityKeyPair().privateKey.calculateSignature(signedPreKey.publicKey.serialize())
+        store.storeSignedPreKey(
+            SIGNED_PRE_KEY_ID,
+            SignedPreKeyRecord(SIGNED_PRE_KEY_ID, System.currentTimeMillis(), signedPreKey, signature),
+        )
+    }
+
+    private companion object {
+        const val SIGNED_PRE_KEY_ID = 1
+    }
 }
 
 data class DeviceRegistration(

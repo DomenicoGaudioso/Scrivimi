@@ -55,7 +55,7 @@ class MyChatSignalStore private constructor(
             }
             return MyChatSignalStore(
                 IdentityKeyPair.generate(),
-                SecureRandom().nextInt(1, 16_384),
+                1 + SecureRandom().nextInt(16_383),
                 Properties(),
                 file,
             ).also { it.persist() }
@@ -103,6 +103,18 @@ class MyChatSignalStore private constructor(
     }
 
     override fun containsPreKey(preKeyId: Int): Boolean = properties.containsKey("pre.$preKeyId")
+
+    @Synchronized
+    fun nextPreKeyId(): Int {
+        val usedMaximum = properties.stringPropertyNames()
+            .filter { it.startsWith("pre.") || it.startsWith("kyber.") }
+            .mapNotNull { it.substringAfterLast('.').toIntOrNull() }
+            .maxOrNull() ?: 0
+        val next = maxOf(usedMaximum + 1, properties.getProperty("prekey.next")?.toIntOrNull() ?: 1)
+        properties.setProperty("prekey.next", (next + 1).toString())
+        persist()
+        return next
+    }
 
     @Synchronized
     override fun removePreKey(preKeyId: Int) {

@@ -49,6 +49,22 @@ class SessionServiceTest {
     }
 
     @Test
+    fun twoSendersReceiveDistinctBundlesFromTheSameRecipient() {
+        val peers = peers()
+        val alice = SessionService(peers.alice.store, aliceAddress)
+        val charlie = SessionService(peers.charlie.store, charlieAddress)
+        val bobIdentity = IdentityService(context, "bob-session")
+        alice.processPreKeyBundle(bobAddress, peers.bob.preKeyBundle)
+        charlie.processPreKeyBundle(bobAddress, bobIdentity.issuePreKeyBundle())
+        val fromAlice = alice.encrypt(bobAddress, "da Alice".toByteArray())
+        val fromCharlie = charlie.encrypt(bobAddress, "da Charlie".toByteArray())
+        val bob = SessionService(peers.bob.store, bobAddress)
+
+        assertArrayEquals("da Alice".toByteArray(), bob.decrypt(aliceAddress, fromAlice.serialize()))
+        assertArrayEquals("da Charlie".toByteArray(), bob.decrypt(charlieAddress, fromCharlie.serialize()))
+    }
+
+    @Test
     fun wrongRecipientCannotDecryptPrekeyMessage() {
         val peers = peers()
         val alice = SessionService(peers.alice.store, aliceAddress)

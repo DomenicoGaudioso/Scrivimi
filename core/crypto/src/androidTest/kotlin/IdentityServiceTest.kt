@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +34,17 @@ class IdentityServiceTest {
         assertTrue(reopened.containsKyberPreKey(1))
         val fileBytes = context.getFileStreamPath("alice-identity.signal").readBytes()
         assertFalse(fileBytes.containsBytes(created.store.getIdentityKeyPair().serialize()))
+    }
+
+    @Test
+    fun registrationsIssueDistinctOneTimePrekeysAndKeepStableIdentity() {
+        val first = IdentityService(context, "alice-identity").createDeviceIdentity()
+        val second = IdentityService(context, "alice-identity").createDeviceIdentity()
+
+        assertNotEquals(first.preKeyBundle.preKeyId, second.preKeyBundle.preKeyId)
+        assertNotEquals(first.preKeyBundle.kyberPreKeyId, second.preKeyBundle.kyberPreKeyId)
+        assertArrayEquals(first.preKeyBundle.signedPreKey.serialize(), second.preKeyBundle.signedPreKey.serialize())
+        assertEquals(first.preKeyBundle.identityKey, second.preKeyBundle.identityKey)
     }
 
     @Test

@@ -46,6 +46,9 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND messageId = :messageId")
     suspend fun find(conversationId: String, messageId: String): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY lamport, senderDeviceId, senderSequence")
+    suspend fun forConversation(conversationId: String): List<MessageEntity>
 }
 
 @Dao
@@ -64,6 +67,12 @@ interface OutboxDao {
 
     @Query("SELECT * FROM outbox WHERE recipientDeviceId = :recipientDeviceId AND state = 'PENDING' ORDER BY createdAt")
     suspend fun pendingForRecipient(recipientDeviceId: String): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox WHERE state = 'PENDING' ORDER BY createdAt")
+    suspend fun allPending(): List<OutboxEntity>
+
+    @Query("UPDATE outbox SET state = :state WHERE id = :id")
+    suspend fun updateState(id: Long, state: String)
 }
 
 @Dao

@@ -17,7 +17,7 @@ import java.util.Base64
 
 class PeerAuthenticationException(message: String) : Exception(message)
 
-internal object TransportCrypto {
+object TransportCrypto {
     init {
         if (Security.getProvider("EdDSA") == null) Security.addProvider(EdDSASecurityProvider())
     }

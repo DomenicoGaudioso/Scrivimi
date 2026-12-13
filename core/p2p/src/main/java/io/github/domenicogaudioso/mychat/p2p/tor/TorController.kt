@@ -12,12 +12,18 @@ import java.util.concurrent.TimeUnit
 
 enum class TorState { STARTING, READY, ERROR }
 
+internal object TorBootstrap {
+    fun isReady(phase: String): Boolean = Regex("\\bPROGRESS=100\\b").containsMatchIn(phase)
+}
+
 class TorStatus internal constructor(
     val state: TorState,
     val socksPort: Int,
     internal val service: TorService,
     private val controller: TorController,
 ) : Closeable {
+    fun bootstrapPhase(): String = service.torControlConnection.getInfo("status/bootstrap-phase")
+
     override fun close() = controller.close()
 }
 
@@ -34,11 +40,19 @@ class TorController(private val context: Context) {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 val service = (binder as TorService.LocalBinder).service
                 val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90)
-                while ((service.torControlConnection == null || TorService.socksPort <= 0) && System.nanoTime() < deadline) {
+                while (System.nanoTime() < deadline) {
+                    val ready = runCatching {
+                        service.torControlConnection != null && TorService.socksPort > 0 &&
+                            TorBootstrap.isReady(service.torControlConnection.getInfo("status/bootstrap-phase"))
+                    }.getOrDefault(false)
+                    if (ready) break
                     Thread.sleep(250)
                 }
                 check(service.torControlConnection != null) { "Tor control connection timeout" }
                 check(TorService.socksPort > 0) { "Tor SOCKS port timeout" }
+                check(TorBootstrap.isReady(service.torControlConnection.getInfo("status/bootstrap-phase"))) {
+                    "Tor bootstrap timeout"
+                }
                 status = TorStatus(TorState.READY, TorService.socksPort, service, this@TorController)
                 connected.countDown()
             }
