@@ -46,6 +46,26 @@ class NodeChatScreenTest {
     }
 
     @Test
+    fun inAppKeyboardWritesSearchAndBackspaceClearsIt() {
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(profile = "Io", ready = true),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("search_input").performClick()
+        compose.onNodeWithText("a").performClick()
+        compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("a")
+
+        compose.onNodeWithText("Canc").performClick()
+        compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("Cerca contatti")
+    }
+
+    @Test
     fun selectedEmojiIsInsertedAndSent() {
         var sent = ""
         compose.setContent {

@@ -69,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -278,30 +279,38 @@ internal fun NodeChatContent(
                     )
                 }
                 Spacer(Modifier.height(18.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
+                Surface(
+                    color = Panel,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .testTag("search_input")
                         .clickable {
                             keyboardTarget = "search"
                             showKeyboard = true
                             showEmoji = false
                         },
-                    readOnly = true,
-                    placeholder = { Text("Cerca contatti") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    trailingIcon = {
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = SecondaryText)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            query.ifEmpty { "Cerca contatti" },
+                            color = if (query.isEmpty()) SecondaryText else PrimaryText,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("search_value"),
+                        )
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
                                 Icon(Icons.Filled.Close, contentDescription = "Cancella ricerca")
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = fieldColors(),
-                )
+                    }
+                }
             }
 
             AnimatedVisibility(visible = query.isNotBlank()) {
@@ -505,23 +514,25 @@ internal fun NodeChatContent(
                                 tint = Accent,
                             )
                         }
-                        OutlinedTextField(
-                            value = draft,
-                            onValueChange = { draft = it },
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp, max = 104.dp)
                                 .testTag("message_input")
                                 .clickable {
                                     keyboardTarget = "draft"
                                     showKeyboard = true
                                     showEmoji = false
-                                },
-                            readOnly = true,
-                            placeholder = { Text("Messaggio") },
-                            maxLines = 4,
-                            shape = RoundedCornerShape(20.dp),
-                            colors = fieldColors(),
-                        )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                draft.ifEmpty { "Messaggio" },
+                                color = if (draft.isEmpty()) SecondaryText else PrimaryText,
+                                maxLines = 4,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.width(8.dp))
