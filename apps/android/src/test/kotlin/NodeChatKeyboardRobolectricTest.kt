@@ -3,6 +3,7 @@ package io.github.domenicogaudioso.mychat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import io.github.domenicogaudioso.mychat.chat.NodeChatContent
 import io.github.domenicogaudioso.mychat.chat.NodeMessage
 import io.github.domenicogaudioso.mychat.chat.NodeUiState
@@ -83,6 +85,26 @@ class NodeChatKeyboardRobolectricTest {
         compose.onNodeWithTag("search_input").performClick()
         compose.onNodeWithText("Incolla").performClick()
         compose.onNodeWithTag("search_value", useUnmergedTree = true).assertTextEquals("testo incollato")
+    }
+
+    @Test
+    fun longMessageExpandsTheComposer() {
+        val clipboard = RuntimeEnvironment.getApplication()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("test", "testo lungo ".repeat(100)))
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(profile = "Io", ready = true),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("message_input").performClick()
+        compose.onNodeWithText("Incolla").performClick()
+        compose.onNodeWithTag("message_input").assertHeightIsAtLeast(100.dp)
     }
 
     @Test

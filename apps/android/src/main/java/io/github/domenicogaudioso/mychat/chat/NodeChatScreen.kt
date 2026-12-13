@@ -44,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -499,6 +498,23 @@ internal fun NodeChatContent(
                                     onClick = { showAttach = false; pasteIntoActiveField() },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Tastiera") },
+                                    onClick = {
+                                        showAttach = false
+                                        keyboardTarget = "draft"
+                                        showKeyboard = true
+                                        showEmoji = false
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Emoji") },
+                                    onClick = {
+                                        showAttach = false
+                                        showKeyboard = false
+                                        showEmoji = true
+                                    },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Scatta foto") },
                                     onClick = { showAttach = false; showKeyboard = false; onTakePhoto() },
                                 )
@@ -536,27 +552,10 @@ internal fun NodeChatContent(
                                 )
                             }
                         }
-                        IconButton(onClick = {
-                            keyboardTarget = "draft"
-                            showKeyboard = !showKeyboard
-                            showEmoji = false
-                        }) {
-                            Text("⌨", color = Accent, fontSize = 20.sp)
-                        }
-                        IconButton(onClick = {
-                            showEmoji = !showEmoji
-                            showKeyboard = false
-                        }) {
-                            Icon(
-                                if (showEmoji) Icons.Filled.Close else Icons.Filled.Face,
-                                contentDescription = if (showEmoji) "Chiudi emoji" else "Apri emoji",
-                                tint = Accent,
-                            )
-                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp, max = 104.dp)
+                                .heightIn(min = 52.dp, max = 164.dp)
                                 .testTag("message_input")
                                 .clickable {
                                     keyboardTarget = "draft"
@@ -569,7 +568,7 @@ internal fun NodeChatContent(
                             Text(
                                 draft.ifEmpty { "Messaggio" },
                                 color = if (draft.isEmpty()) SecondaryText else PrimaryText,
-                                maxLines = 4,
+                                maxLines = 6,
                             )
                         }
                     }

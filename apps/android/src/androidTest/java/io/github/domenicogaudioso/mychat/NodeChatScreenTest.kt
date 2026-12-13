@@ -78,7 +78,8 @@ class NodeChatScreenTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Apri emoji").performClick()
+        compose.onNodeWithContentDescription("Allega").performClick()
+        compose.onNodeWithText("Emoji").performClick()
         compose.onNodeWithText("😀").performClick()
         compose.onNodeWithTag("message_input").assertTextEquals("😀")
         compose.onNodeWithContentDescription("Invia messaggio").performClick()
