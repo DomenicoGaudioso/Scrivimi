@@ -4,6 +4,10 @@
 
 Scrivimi è un progetto di messaggistica Android privata, con archivio locale cifrato e consegna peer-to-peer. Il servizio di identità gestisce account e chiavi pubbliche senza ospitare messaggi, allegati, immagini di profilo o cronologie.
 
+## Conservazione dei messaggi
+
+Messaggi, allegati e automazioni restano esclusivamente nella memoria privata dell'app, con database SQLCipher e file media cifrati con Android Keystore. Non esistono scadenze automatiche né cancellazione remota. Una pressione prolungata su un messaggio consente all'utente di eliminarlo dal proprio telefono insieme ai media collegati. API e MCP non espongono alcun comando di cancellazione.
+
 ## API e MCP
 
 Il controllo da IA e API locali è descritto in [docs/MCP.md](docs/MCP.md). Il server ascolta solo su loopback, richiede un token e non espone chiavi private o file.

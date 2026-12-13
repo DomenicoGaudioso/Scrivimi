@@ -21,7 +21,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         ContextCompat.startForegroundService(this, Intent(this, MyChatNetworkService::class.java))
         NodeRuntime.start(applicationContext)
-        handleTestMessage(intent)
         handleInvite(intent)
         setContent {
             MyChatTheme {
@@ -32,7 +31,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleTestMessage(intent)
         handleInvite(intent)
     }
 
@@ -47,16 +45,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleTestMessage(intent: Intent) {
-        val text = intent.getStringExtra("test_message")
-        val contact = intent.getStringExtra("test_contact")
-        if (text == null && contact == null) return
-        lifecycleScope.launch {
-            NodeRuntime.state.first { it.ready }
-            if (text == null) NodeRuntime.selectTest(contact!!) else NodeRuntime.sendTest(contact, text)
-        }
     }
-}
 
 @Preview
 @Composable

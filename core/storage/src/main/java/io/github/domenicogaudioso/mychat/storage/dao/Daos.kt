@@ -49,6 +49,9 @@ interface MessageDao {
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY lamport, senderDeviceId, senderSequence")
     suspend fun forConversation(conversationId: String): List<MessageEntity>
+
+    @Query("DELETE FROM messages WHERE conversationId = :conversationId AND messageId = :messageId")
+    suspend fun delete(conversationId: String, messageId: String)
 }
 
 @Dao
@@ -61,6 +64,9 @@ interface AttachmentDao {
 
     @Query("SELECT * FROM attachments WHERE conversationId = :conversationId AND complete = 1")
     suspend fun forConversation(conversationId: String): List<AttachmentEntity>
+
+    @Query("DELETE FROM attachments WHERE messageId = :messageId")
+    suspend fun deleteForMessage(messageId: String)
 }
 
 @Dao
@@ -76,6 +82,9 @@ interface OutboxDao {
 
     @Query("UPDATE outbox SET state = :state WHERE id = :id")
     suspend fun updateState(id: Long, state: String)
+
+    @Query("DELETE FROM outbox WHERE messageId = :messageId")
+    suspend fun deleteForMessage(messageId: String)
 }
 
 @Dao

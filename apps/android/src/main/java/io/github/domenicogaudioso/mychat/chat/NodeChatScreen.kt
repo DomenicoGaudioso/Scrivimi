@@ -11,9 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -187,6 +189,7 @@ fun NodeChatScreen() {
             }
         },
         onImportContact = NodeRuntime::importContact,
+        onDeleteMessage = NodeRuntime::deleteMessage,
     )
 }
 
@@ -207,6 +210,7 @@ internal fun NodeChatContent(
     onSetProfile: (String) -> Unit = {},
     onShareInvite: () -> Unit = {},
     onImportContact: (String) -> Boolean = { false },
+    onDeleteMessage: (String) -> Unit = {},
     backgroundAnimated: Boolean = true,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -222,6 +226,7 @@ internal fun NodeChatContent(
     var importCode by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
     var onboardingDismissed by remember { mutableStateOf(false) }
+    var messageToDelete by remember { mutableStateOf<NodeMessage?>(null) }
     var scheduleText by remember { mutableStateOf("") }
     var scheduleMinutes by remember { mutableStateOf("30") }
     var botKeyword by remember { mutableStateOf("") }
@@ -421,7 +426,7 @@ internal fun NodeChatContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(state.messages, key = { it.id }) { message ->
-                        MessageBubble(message)
+                        MessageBubble(message, onLongClick = { messageToDelete = message })
                     }
                 }
             }
@@ -633,6 +638,20 @@ internal fun NodeChatContent(
                     }
                 },
                 confirmButton = { Button(onClick = { showApi = false }) { Text("Chiudi") } },
+            )
+        }
+        messageToDelete?.let { message ->
+            AlertDialog(
+                onDismissRequest = { messageToDelete = null },
+                title = { Text("Eliminare il messaggio?") },
+                text = { Text("Il messaggio e i suoi allegati verranno rimossi solo da questo telefono.") },
+                confirmButton = {
+                    Button(onClick = {
+                        onDeleteMessage(message.id)
+                        messageToDelete = null
+                    }) { Text("Elimina") }
+                },
+                dismissButton = { Button(onClick = { messageToDelete = null }) { Text("Annulla") } },
             )
         }
         if (showImportContact) {
@@ -939,8 +958,9 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     cursorColor = Accent,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: NodeMessage) {
+private fun MessageBubble(message: NodeMessage, onLongClick: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
@@ -954,6 +974,7 @@ private fun MessageBubble(message: NodeMessage) {
                 bottomStart = if (message.mine) 20.dp else 6.dp,
                 bottomEnd = if (message.mine) 6.dp else 20.dp,
             ),
+            modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
         ) {
             if (message.mediaPath != null) {
                 MediaPreview(message)

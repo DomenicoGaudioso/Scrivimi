@@ -151,6 +151,23 @@ object NodeRuntime {
         }.getOrDefault(false)
     }
 
+    fun deleteMessage(messageId: String) {
+        scope.launch {
+            val selected = selectedContactId ?: return@launch
+            val conversationId = privateConversationId(identity.deviceId, selected)
+            val attachments = database.attachmentDao().forMessage(messageId)
+            attachments.forEach {
+                File(it.encryptedPath).delete()
+                File(appContext.cacheDir, "preview-$messageId.jpg").delete()
+                File(appContext.cacheDir, "preview-$messageId.mp4").delete()
+            }
+            database.attachmentDao().deleteForMessage(messageId)
+            database.outboxDao().deleteForMessage(messageId)
+            database.messageDao().delete(conversationId, messageId)
+            refreshMessages()
+        }
+    }
+
     fun scheduleMessage(text: String, delayMillis: Long) {
         val contactId = selectedContactId ?: return
         if (text.isBlank()) return
@@ -330,6 +347,9 @@ object NodeRuntime {
 
     private suspend fun initialize(context: Context) {
         appContext = context
+        listOf("test_state.json", "test_error.json", "test_tor.json").forEach {
+            File(context.filesDir, it).delete()
+        }
         photoStore = ProfilePhotoStore(context)
         mediaVault = MediaVault(context)
         automationStore = AutomationStore(context)
@@ -353,9 +373,6 @@ object NodeRuntime {
         onion = OnionServiceController(tor, identity, OnionKeyStore(context))
         onion.serverSocket.soTimeout = 0
         ownDescriptor = onion.publish()
-        runCatching { tor.bootstrapPhase() }
-            .onSuccess { File(context.filesDir, "test_tor.json").writeText(org.json.JSONObject().put("bootstrap", it).toString()) }
-            .onFailure { reportError("tor-status", it) }
         NodeDescriptor.write(
             File(context.filesDir, "node_descriptor.json"),
             ownDescriptor,
@@ -602,14 +619,6 @@ object NodeRuntime {
 
     private fun reportError(stage: String, error: Throwable) {
         Log.e("MyChatNode", stage, error)
-        if (!::appContext.isInitialized) return
-        File(appContext.filesDir, "test_error.json").writeText(
-            org.json.JSONObject()
-                .put("stage", stage)
-                .put("type", error.javaClass.simpleName)
-                .put("message", error.message ?: "nessun dettaglio")
-                .toString(),
-        )
     }
 
     private suspend fun refreshMessages() {
@@ -642,21 +651,5 @@ object NodeRuntime {
             pending = pending,
             selectedContactId = selected,
         )
-        val json = org.json.JSONObject()
-            .put("profile", mutableState.value.profile)
-            .put("ready", mutableState.value.ready)
-            .put("contacts", mutableState.value.contacts)
-            .put("selected", thread?.profile ?: "")
-            .put("avatar", mutableState.value.avatar != null)
-            .put("threads", org.json.JSONArray().apply {
-                state.value.threads.forEach { put(org.json.JSONObject().put("profile", it.profile).put("id", it.deviceId)) }
-            })
-            .put("pending", pending)
-            .put("messages", org.json.JSONArray().apply {
-                messages.forEach { message ->
-                    put(org.json.JSONObject().put("sender", message.sender).put("text", message.text))
-                }
-            })
-        File(appContext.filesDir, "test_state.json").writeText(json.toString())
     }
 }
