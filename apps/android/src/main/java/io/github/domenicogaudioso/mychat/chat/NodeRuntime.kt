@@ -169,15 +169,19 @@ object NodeRuntime {
     private fun saveContactCard(code: String): ContactNode? {
         val payload = InviteLink.extractPayload(code)
         return runCatching {
-            val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(payload) }
-                .recoverCatching { java.util.Base64.getDecoder().decode(payload) }
-                .getOrThrow()
-            val jsonBytes = if (decoded.size >= 2 && decoded[0] == 0x1f.toByte() && decoded[1] == 0x8b.toByte()) {
-                java.util.zip.GZIPInputStream(decoded.inputStream()).use { it.readBytes() }
+            val text = if (payload.startsWith("{")) {
+                payload
             } else {
-                decoded
+                val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(payload) }
+                    .recoverCatching { java.util.Base64.getDecoder().decode(payload) }
+                    .getOrThrow()
+                val jsonBytes = if (decoded.size >= 2 && decoded[0] == 0x1f.toByte() && decoded[1] == 0x8b.toByte()) {
+                    java.util.zip.GZIPInputStream(decoded.inputStream()).use { it.readBytes() }
+                } else {
+                    decoded
+                }
+                String(jsonBytes, Charsets.UTF_8)
             }
-            val text = String(jsonBytes, Charsets.UTF_8)
             val standard = if (text.contains("\"p\":") && text.contains("\"o\":")) {
                 NodeDescriptor.expandCompactJson(text) ?: return null
             } else {
@@ -521,8 +525,7 @@ object NodeRuntime {
             database.conversationDao().insert(ConversationEntity(CONVERSATION_ID, "GROUP", "Chat di prova", System.currentTimeMillis()))
         }
         loadContacts(context)
-        nextSequence = database.messageDao().forConversation(CONVERSATION_ID)
-            .filter { it.senderDeviceId == identity.deviceId }.maxOfOrNull { it.senderSequence }?.plus(1) ?: 1
+        nextSequence = (database.messageDao().maxSequenceForDevice(identity.deviceId) ?: 0L) + 1
         scope.launch { acceptLoop() }
         scope.launch { outboxLoop(context) }
         scope.launch { automationLoop() }
@@ -698,9 +701,19 @@ object NodeRuntime {
             )
             val bytes = FrameCodec().read(connection.getInputStream())
             if (bytes.isNotEmpty() && bytes[0] == '{'.code.toByte()) {
-                val card = saveContactCard(String(bytes, Charsets.UTF_8)) ?: return@use
-                if (card.descriptor.deviceId != session.peerDeviceId) return@use
-                if (!card.descriptor.publicKey.encoded.contentEquals(session.peerPublicKey.encoded)) return@use
+                val card = saveContactCard(String(bytes, Charsets.UTF_8))
+                if (card == null) {
+                    Log.w("MyChatNode", "Scarta scheda contatto non valida da ${session.peerDeviceId}")
+                    return@use
+                }
+                if (card.descriptor.deviceId != session.peerDeviceId) {
+                    Log.w("MyChatNode", "Scheda con deviceId diverso dal peer autenticato")
+                    return@use
+                }
+                if (!card.descriptor.publicKey.encoded.contentEquals(session.peerPublicKey.encoded)) {
+                    Log.w("MyChatNode", "Scheda con chiave di trasporto diversa dal peer autenticato")
+                    return@use
+                }
                 createFullCard()?.let {
                     FrameCodec().write(connection.getOutputStream(), it.toByteArray(Charsets.UTF_8))
                 }
@@ -708,9 +721,15 @@ object NodeRuntime {
                 return@use
             }
             val validated = EnvelopeValidator().validate(bytes)
-            if (validated.senderDeviceId != session.peerDeviceId) return@use
+            if (validated.senderDeviceId != session.peerDeviceId) {
+                Log.w("MyChatNode", "Envelope con mittente diverso dal peer autenticato")
+                return@use
+            }
             val conversationId = privateConversationId(identity.deviceId, session.peerDeviceId)
-            if (validated.conversationId != conversationId) return@use
+            if (validated.conversationId != conversationId) {
+                Log.w("MyChatNode", "Envelope per conversazione diversa: ${validated.conversationId}")
+                return@use
+            }
             val remote = SignalProtocolAddress(session.peerDeviceId, 1)
             val plaintext = sessions.decrypt(remote, validated.envelope.ciphertext.toByteArray())
             val contentType = validated.contentType
@@ -727,7 +746,10 @@ object NodeRuntime {
                 ContentType.CONTACT_REQUEST -> {
                     val request = ContactRequestContent.parseFrom(plaintext)
                     val contact = saveContactCard(request.text)
-                    if (contact == null || contact.descriptor.deviceId != session.peerDeviceId) return@use
+                    if (contact == null || contact.descriptor.deviceId != session.peerDeviceId) {
+                        Log.w("MyChatNode", "Richiesta contatto scartata da ${session.peerDeviceId}")
+                        return@use
+                    }
                     text = "${request.displayName.ifBlank { contact.profile }} ha accettato l'invito"
                 }
                 else -> return@use
@@ -746,7 +768,8 @@ object NodeRuntime {
                         ciphertext = validated.envelope.ciphertext.toByteArray(),
                     ),
                 )
-            }
+            }.onFailure { reportError("insert", it) }
+            Log.i("MyChatNode", "Ricevuto ${contentType.name} da ${validated.senderDeviceId}")
             FrameCodec().write(connection.getOutputStream(), "OK".toByteArray())
             if (contentType == ContentType.TEXT) triggerBots(session.peerDeviceId, text)
             refreshMessages()

@@ -50,6 +50,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY lamport, senderDeviceId, senderSequence")
     suspend fun forConversation(conversationId: String): List<MessageEntity>
 
+    @Query("SELECT MAX(senderSequence) FROM messages WHERE senderDeviceId = :deviceId")
+    suspend fun maxSequenceForDevice(deviceId: String): Long?
+
     @Query("DELETE FROM messages WHERE conversationId = :conversationId AND messageId = :messageId")
     suspend fun delete(conversationId: String, messageId: String)
 }
