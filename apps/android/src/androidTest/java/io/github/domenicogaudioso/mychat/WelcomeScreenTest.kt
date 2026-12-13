@@ -20,7 +20,7 @@ class WelcomeScreenTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Logo MyChat").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Logo Scrivimi").assertIsDisplayed()
         compose.onNodeWithText("Messaggi privati. Solo sui tuoi dispositivi.").assertIsDisplayed()
         compose.onNodeWithText("Preparazione della connessione sicura…").assertIsDisplayed()
         compose.onNodeWithText("Versione di prova").assertIsDisplayed()

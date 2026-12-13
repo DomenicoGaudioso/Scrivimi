@@ -19,10 +19,10 @@ class MyChatNetworkService : Service() {
         super.onCreate()
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel("network", "Connessione MyChat", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel("network", "Connessione Scrivimi", NotificationManager.IMPORTANCE_LOW),
         )
         val notification = Notification.Builder(this, "network")
-            .setContentTitle("MyChat")
+            .setContentTitle("Scrivimi")
             .setContentText("Connessione sicura in preparazione")
             .setSmallIcon(R.drawable.ic_mychat_mark)
             .setOngoing(true)

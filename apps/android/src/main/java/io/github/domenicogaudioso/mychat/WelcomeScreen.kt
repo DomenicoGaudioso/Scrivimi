@@ -36,7 +36,7 @@ fun WelcomeScreen() {
             ) {
                 Image(
                     painter = painterResource(R.drawable.ic_mychat_mark),
-                    contentDescription = "Logo MyChat",
+                    contentDescription = "Logo Scrivimi",
                     modifier = Modifier.size(124.dp),
                 )
                 Spacer(Modifier.height(24.dp))

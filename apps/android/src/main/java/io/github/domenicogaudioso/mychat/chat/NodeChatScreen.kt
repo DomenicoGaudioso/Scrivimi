@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
@@ -90,7 +89,7 @@ internal fun filterContacts(contacts: List<NodeContact>, query: String): List<No
 fun NodeChatScreen() {
     val state by NodeRuntime.state.collectAsState()
     val context = LocalContext.current
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(NodeRuntime::updateAvatar)
     }
     val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -100,9 +99,7 @@ fun NodeChatScreen() {
         state = state,
         onSend = NodeRuntime::send,
         onSelectContact = NodeRuntime::selectContact,
-        onPickPhoto = {
-            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        },
+        onPickPhoto = { photoPicker.launch("image/*") },
         onSyncContacts = {
             if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
                 NodeRuntime.syncAddressBook()
@@ -111,7 +108,7 @@ fun NodeChatScreen() {
             }
         },
         onInvite = { contact ->
-            val message = "Ti invito su MyChat, la chat privata che conserva i messaggi sui telefoni. " +
+            val message = "Ti invito su Scrivimi, la chat privata che conserva i messaggi sui telefoni. " +
                 "Scrivimi e ti passo il link per installarla."
             context.startActivity(
                 Intent.createChooser(
@@ -163,7 +160,7 @@ internal fun NodeChatContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Image(
                         painter = painterResource(R.drawable.ic_mychat_mark),
-                        contentDescription = "MyChat",
+                        contentDescription = "Scrivimi",
                         modifier = Modifier.size(46.dp),
                     )
                     Spacer(Modifier.width(12.dp))
@@ -225,7 +222,7 @@ internal fun NodeChatContent(
                 TextButton(onClick = onSyncContacts) { Text("Sincronizza rubrica", color = Accent) }
                 if (state.addressBook.isNotEmpty()) {
                     Text(
-                        "${state.addressBook.count { it.hasMyChat }} su MyChat · " +
+                        "${state.addressBook.count { it.hasMyChat }} su Scrivimi · " +
                             "${state.addressBook.count { !it.hasMyChat }} da invitare",
                         color = SecondaryText,
                         style = MaterialTheme.typography.bodySmall,
