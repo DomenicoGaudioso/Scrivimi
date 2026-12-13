@@ -4,22 +4,42 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#2DD4BF"
-        android:pathData="M20 27C20 21.5 24.5 17 30 17H53C58.5 17 63 21.5 63 27V43C63 48.5 58.5 53 53 53H43L31 63V53H30C24.5 53 20 48.5 20 43Z" />
-    <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M45 47C45 41.5 49.5 37 55 37H80C85.5 37 90 41.5 90 47V63C90 68.5 85.5 73 80 73H78V84L65 73H55C49.5 73 45 68.5 45 63Z" />
+    <!-- orbita aperta: tre nodi privati collegati -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M29 31H46M29 40H39"
-        android:strokeColor="#0B1220"
+        android:pathData="M54,22A32,32 0,0 1,81.7 70"
+        android:strokeColor="#52E5D1"
         android:strokeLineCap="round"
-        android:strokeWidth="4" />
+        android:strokeWidth="3.2" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M56 52H78M56 61H71"
-        android:strokeColor="#0B1220"
+        android:pathData="M76.7,76.5A32,32 0,0 1,26.3 66"
+        android:strokeColor="#FB7185"
         android:strokeLineCap="round"
-        android:strokeWidth="4" />
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M25.5,59.5A32,32 0,0 1,49 23.1"
+        android:strokeColor="#FBBF24"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,32L71.2,67M71.2,67H36.8M36.8,67L54,32"
+        android:strokeColor="#B9FFF4"
+        android:strokeAlpha="0.34"
+        android:strokeWidth="1.8" />
+    <path
+        android:fillColor="#52E5D1"
+        android:pathData="M54,22m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+    <path
+        android:fillColor="#FB7185"
+        android:pathData="M76,74m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M32,74m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+    <!-- coda della conversazione, discreta al centro -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,57C50,54.8 51.8,53 54,53C56.2,53 58,54.8 58,57V64L54,61L50,64Z" />
 </vector>

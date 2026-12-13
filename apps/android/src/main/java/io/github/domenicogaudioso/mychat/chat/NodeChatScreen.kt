@@ -1,6 +1,7 @@
 package io.github.domenicogaudioso.mychat.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,10 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.domenicogaudioso.mychat.R
 
 private val ScreenBackground = Color(0xFF07161E)
 private val Panel = Color(0xFF102832)
@@ -112,17 +115,21 @@ internal fun NodeChatContent(
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProfileAvatar(state.profile)
+                    Image(
+                        painter = painterResource(R.drawable.ic_mychat_mark),
+                        contentDescription = "MyChat",
+                        modifier = Modifier.size(46.dp),
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "MyChat",
+                            state.profile,
                             color = PrimaryText,
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            if (state.ready) "${state.profile} · Spazio privato attivo" else state.status,
+                            if (state.ready) "Spazio privato attivo" else state.status,
                             color = SecondaryText,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -217,18 +224,8 @@ internal fun NodeChatContent(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Surface(color = Panel, shape = CircleShape) {
-                        Text(
-                            "M",
-                            color = Accent,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(24.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
                     Text(
-                        "Le tue conversazioni, solo tue.",
+                        "Nessun messaggio",
                         color = PrimaryText,
                         style = MaterialTheme.typography.titleMedium,
                         textAlign = TextAlign.Center,
