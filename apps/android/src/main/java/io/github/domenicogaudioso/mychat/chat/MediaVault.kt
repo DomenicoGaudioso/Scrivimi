@@ -17,7 +17,12 @@ import javax.crypto.spec.GCMParameterSpec
 const val MAX_MEDIA_BYTES = 24 * 1024 * 1024
 
 data class PickedMedia(val bytes: ByteArray, val mimeType: String, val fileName: String) {
-    val isVideo: Boolean get() = mimeType.startsWith("video/")
+    val kind: String
+        get() = when {
+            mimeType.startsWith("video/") -> "VIDEO"
+            mimeType.startsWith("image/") -> "IMAGE"
+            else -> "DOCUMENT"
+        }
 }
 
 fun readPickedMedia(context: Context, uri: Uri): PickedMedia {

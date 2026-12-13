@@ -176,7 +176,11 @@ object NodeRuntime {
         val messageId = UUID.randomUUID().toString()
         val sequence = nextSequence++
         val timestamp = System.currentTimeMillis()
-        val contentType = if (media.isVideo) ContentType.VIDEO else ContentType.IMAGE
+        val contentType = when (media.kind) {
+            "VIDEO" -> ContentType.VIDEO
+            "IMAGE" -> ContentType.IMAGE
+            else -> ContentType.DOCUMENT
+        }
         database.messageDao().insert(
             MessageEntity(
                 conversationId = conversationId,
@@ -224,11 +228,12 @@ object NodeRuntime {
         refreshMessages()
     }
 
-    suspend fun mediaFile(messageId: String, kind: String): File? {
+    suspend fun mediaFile(messageId: String, kind: String, fileName: String): File? {
         val attachment = database.attachmentDao().forMessage(messageId).firstOrNull() ?: return null
-        val extension = when {
-            kind == "VIDEO" -> "mp4"
-            else -> "jpg"
+        val extension = when (kind) {
+            "VIDEO" -> "mp4"
+            "IMAGE" -> "jpg"
+            else -> fileName.substringAfterLast('.', "bin")
         }
         return mediaVault.temporaryFile(messageId, attachment.encryptedPath, extension)
     }
@@ -446,7 +451,7 @@ object NodeRuntime {
             val text: String
             when (contentType) {
                 ContentType.TEXT -> text = TextContent.parseFrom(plaintext).text
-                ContentType.IMAGE, ContentType.VIDEO -> {
+                ContentType.IMAGE, ContentType.VIDEO, ContentType.DOCUMENT -> {
                     val media = MediaContent.parseFrom(plaintext)
                     val attachment = mediaVault.store(validated.id, media.data.toByteArray())
                         .copy(conversationId = conversationId)

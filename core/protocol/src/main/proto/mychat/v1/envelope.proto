@@ -15,6 +15,7 @@ enum ContentType {
   PROFILE_UPDATE = 5;
   GROUP_OPERATION = 6;
   VIDEO = 7;
+  DOCUMENT = 8;
 }
 
 message AttachmentReference {

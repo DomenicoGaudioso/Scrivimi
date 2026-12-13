@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -110,6 +110,9 @@ fun NodeChatScreen() {
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(NodeRuntime::sendMedia)
     }
+    val documentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(NodeRuntime::sendMedia)
+    }
     var cameraPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var cameraVideoUri by remember { mutableStateOf<Uri?>(null) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
@@ -151,6 +154,7 @@ fun NodeChatScreen() {
         onPickMedia = {
             mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
+        onPickDocument = { documentPicker.launch(arrayOf("*/*")) },
         onTakePhoto = {
             val uri = cameraUri(".jpg")
             cameraPhotoUri = uri
@@ -175,6 +179,7 @@ internal fun NodeChatContent(
     onSyncContacts: () -> Unit = {},
     onInvite: (AddressBookContact) -> Unit = {},
     onPickMedia: () -> Unit = {},
+    onPickDocument: () -> Unit = {},
     onTakePhoto: () -> Unit = {},
     onRecordVideo: () -> Unit = {},
     onSchedule: (String, Long) -> Unit = { _, _ -> },
@@ -185,6 +190,8 @@ internal fun NodeChatContent(
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
     var showAttach by remember { mutableStateOf(false) }
+    var showKeyboard by remember { mutableStateOf(false) }
+    var keyboardTarget by remember { mutableStateOf("draft") }
     var showSchedule by remember { mutableStateOf(false) }
     var showBot by remember { mutableStateOf(false) }
     var scheduleText by remember { mutableStateOf("") }
@@ -208,8 +215,7 @@ internal fun NodeChatContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding(),
+                .safeDrawingPadding(),
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -242,7 +248,14 @@ internal fun NodeChatContent(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            keyboardTarget = "search"
+                            showKeyboard = true
+                            showEmoji = false
+                        },
+                    readOnly = true,
                     placeholder = { Text("Cerca contatti") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     trailingIcon = {
@@ -264,6 +277,7 @@ internal fun NodeChatContent(
                     onSelect = {
                         onSelectContact(it)
                         query = ""
+                        showKeyboard = false
                     },
                 )
             }
@@ -401,15 +415,19 @@ internal fun NodeChatContent(
                             DropdownMenu(expanded = showAttach, onDismissRequest = { showAttach = false }) {
                                 DropdownMenuItem(
                                     text = { Text("Foto o video dalla galleria") },
-                                    onClick = { showAttach = false; onPickMedia() },
+                                    onClick = { showAttach = false; showKeyboard = false; onPickMedia() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Documento") },
+                                    onClick = { showAttach = false; showKeyboard = false; onPickDocument() },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Scatta foto") },
-                                    onClick = { showAttach = false; onTakePhoto() },
+                                    onClick = { showAttach = false; showKeyboard = false; onTakePhoto() },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Registra video") },
-                                    onClick = { showAttach = false; onRecordVideo() },
+                                    onClick = { showAttach = false; showKeyboard = false; onRecordVideo() },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Programma messaggio") },
@@ -425,7 +443,17 @@ internal fun NodeChatContent(
                                 )
                             }
                         }
-                        IconButton(onClick = { showEmoji = !showEmoji }) {
+                        IconButton(onClick = {
+                            keyboardTarget = "draft"
+                            showKeyboard = !showKeyboard
+                            showEmoji = false
+                        }) {
+                            Text("⌨", color = Accent, fontSize = 20.sp)
+                        }
+                        IconButton(onClick = {
+                            showEmoji = !showEmoji
+                            showKeyboard = false
+                        }) {
                             Icon(
                                 if (showEmoji) Icons.Filled.Close else Icons.Filled.Face,
                                 contentDescription = if (showEmoji) "Chiudi emoji" else "Apri emoji",
@@ -437,7 +465,13 @@ internal fun NodeChatContent(
                             onValueChange = { draft = it },
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("message_input"),
+                                .testTag("message_input")
+                                .clickable {
+                                    keyboardTarget = "draft"
+                                    showKeyboard = true
+                                    showEmoji = false
+                                },
+                            readOnly = true,
                             placeholder = { Text("Messaggio") },
                             maxLines = 4,
                             shape = RoundedCornerShape(20.dp),
@@ -460,6 +494,17 @@ internal fun NodeChatContent(
                 ) {
                     Icon(Icons.Filled.Send, contentDescription = "Invia messaggio")
                 }
+            }
+            if (showKeyboard) {
+                InAppKeyboard(
+                    onText = { text ->
+                        if (keyboardTarget == "search") query += text else draft += text
+                    },
+                    onBackspace = {
+                        if (keyboardTarget == "search") query = removeLastCharacter(query) else draft = removeLastCharacter(draft)
+                    },
+                    onDone = { showKeyboard = false },
+                )
             }
         }
         if (showSchedule) {
@@ -811,7 +856,7 @@ private fun MessageBubble(message: NodeMessage) {
 @Composable
 private fun MediaPreview(message: NodeMessage) {
     val file by produceState<File?>(initialValue = null, message.id) {
-        value = NodeRuntime.mediaFile(message.id, message.contentType)
+        value = NodeRuntime.mediaFile(message.id, message.contentType, message.text)
     }
     val current = file
     if (current == null) {
@@ -821,6 +866,37 @@ private fun MediaPreview(message: NodeMessage) {
                 .height(160.dp),
             contentAlignment = Alignment.Center,
         ) { Text("Apertura media…", color = SecondaryText) }
+        return
+    }
+    if (message.contentType == "DOCUMENT") {
+        val context = LocalContext.current
+        Surface(
+            color = PanelLight,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .width(240.dp)
+                .clickable {
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        current,
+                    )
+                    context.startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/octet-stream")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            },
+                            "Apri ${message.text}",
+                        ),
+                    )
+                },
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(message.text, color = PrimaryText, maxLines = 2)
+                Text("Documento cifrato · tocca per aprire", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         return
     }
     if (message.contentType == "VIDEO") {

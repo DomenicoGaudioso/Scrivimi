@@ -27,6 +27,12 @@ class ChatPresentationTest {
     }
 
     @Test
+    fun keyboardBackspaceRemovesAWholeEmoji() {
+        assertEquals("ciao", removeLastCharacter("ciao😀"))
+        assertEquals("", removeLastCharacter("😀"))
+    }
+
+    @Test
     fun addressBookMarksOnlyKnownMyChatContacts() {
         val book = listOf(
             AddressBookContact("Alice", "+39111", false),
