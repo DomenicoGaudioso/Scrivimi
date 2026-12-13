@@ -129,6 +129,27 @@ fun NodeChatScreen() {
         "${context.packageName}.fileprovider",
         File.createTempFile("scrivimi-", extension, context.cacheDir),
     )
+    fun shareInvite(name: String?) {
+        val code = NodeRuntime.createContactInvite() ?: return
+        val link = "scrivimi://contact?data=$code"
+        val text = buildString {
+            append("Ciao")
+            if (!name.isNullOrBlank()) append(" ").append(name)
+            append(", ti invito su Scrivimi. Installa l'app da ")
+            append("https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk")
+            append("\nDopo l'installazione tocca questo collegamento per collegarci:\n")
+            append(link)
+        }
+        context.startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                },
+                "Invita su Scrivimi",
+            ),
+        )
+    }
     NodeChatContent(
         state = state,
         onSend = NodeRuntime::send,
@@ -141,19 +162,7 @@ fun NodeChatScreen() {
                 contactsPermission.launch(Manifest.permission.READ_CONTACTS)
             }
         },
-        onInvite = { contact ->
-            val message = "Ti invito su Scrivimi, la chat privata che conserva i messaggi sui telefoni. " +
-                "Scrivimi e ti passo il link per installarla."
-            context.startActivity(
-                Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, message)
-                    },
-                    "Invita ${contact.name}",
-                ),
-            )
-        },
+        onInvite = { contact -> shareInvite(contact.name) },
         onPickMedia = {
             mediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
@@ -171,24 +180,7 @@ fun NodeChatScreen() {
         onSchedule = NodeRuntime::scheduleMessage,
         onAddBot = NodeRuntime::addBotRule,
         onSetProfile = NodeRuntime::setProfile,
-        onShareInvite = {
-            val code = NodeRuntime.createContactInvite()
-            if (code != null) {
-                val link = "scrivimi://contact?data=$code"
-                val text = "Ti invito su Scrivimi. Installa l'app da " +
-                    "https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk\n" +
-                    "Dopo l'installazione apri + > Aggiungi contatto e incolla questo codice:\n$link"
-                context.startActivity(
-                    Intent.createChooser(
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, text)
-                        },
-                        "Invita su Scrivimi",
-                    ),
-                )
-            }
-        },
+        onShareInvite = { shareInvite(null) },
         onImportContact = NodeRuntime::importContact,
         onDeleteMessage = NodeRuntime::deleteMessage,
     )
@@ -208,7 +200,7 @@ internal fun NodeChatContent(
     onRecordVideo: () -> Unit = {},
     onSchedule: (String, Long) -> Unit = { _, _ -> },
     onAddBot: (String, String) -> Unit = { _, _ -> },
-    onSetProfile: (String) -> Unit = {},
+    onSetProfile: (String, String) -> Unit = { _, _ -> },
     onShareInvite: () -> Unit = {},
     onImportContact: (String) -> Boolean = { false },
     onDeleteMessage: (String) -> Unit = {},
@@ -226,6 +218,7 @@ internal fun NodeChatContent(
     var showImportContact by remember { mutableStateOf(false) }
     var importCode by remember { mutableStateOf("") }
     var profileName by remember { mutableStateOf("") }
+    var profilePhone by remember { mutableStateOf("") }
     var onboardingDismissed by remember { mutableStateOf(false) }
     var messageToDelete by remember { mutableStateOf<NodeMessage?>(null) }
     var scheduleText by remember { mutableStateOf("") }
@@ -707,13 +700,24 @@ internal fun NodeChatContent(
                             label = { Text("Nome") },
                             singleLine = true,
                         )
+                        OutlinedTextField(
+                            value = profilePhone,
+                            onValueChange = { profilePhone = it },
+                            label = { Text("Numero di telefono (facoltativo)") },
+                            singleLine = true,
+                        )
+                        Text(
+                            "Il numero serve solo a riconoscerti nella rubrica dei tuoi contatti.",
+                            color = SecondaryText,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 },
                 confirmButton = {
                     Button(
                         enabled = profileName.isNotBlank(),
                         onClick = {
-                            onSetProfile(profileName)
+                            onSetProfile(profileName, profilePhone)
                             onboardingDismissed = true
                         },
                     ) { Text("Continua") }

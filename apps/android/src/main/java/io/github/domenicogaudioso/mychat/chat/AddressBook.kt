@@ -9,10 +9,22 @@ data class AddressBookContact(
     val hasMyChat: Boolean,
 )
 
-fun matchAddressBook(book: List<AddressBookContact>, knownProfiles: Set<String>): List<AddressBookContact> =
-    book.map { entry ->
-        entry.copy(hasMyChat = knownProfiles.any { it.equals(entry.name, ignoreCase = true) })
+fun matchAddressBook(
+    book: List<AddressBookContact>,
+    knownProfiles: Set<String>,
+    knownPhones: Set<String> = emptySet(),
+): List<AddressBookContact> {
+    val phones = knownPhones.map(::normalizePhone).filter { it.length >= 7 }.toSet()
+    return book.map { entry ->
+        val phone = normalizePhone(entry.phone)
+        entry.copy(
+            hasMyChat = knownProfiles.any { it.equals(entry.name, ignoreCase = true) } ||
+                (phone.length >= 7 && phones.any { it == phone || it.endsWith(phone) || phone.endsWith(it) }),
+        )
     }
+}
+
+private fun normalizePhone(value: String): String = value.filter(Char::isDigit).takeLast(10)
 
 fun readAddressBook(context: Context): List<AddressBookContact> {
     val contacts = linkedMapOf<String, AddressBookContact>()

@@ -45,6 +45,15 @@ class ChatPresentationTest {
     }
 
     @Test
+    fun addressBookMatchesKnownPhoneEvenWithDifferentName() {
+        val book = listOf(AddressBookContact("Mario Rossi", "+39 333 123 4567", false))
+
+        val matched = matchAddressBook(book, emptySet(), setOf("3331234567"))
+
+        assertEquals(true, matched.single().hasMyChat)
+    }
+
+    @Test
     fun eachContactGetsOneStablePrivateConversation() {
         assertEquals(
             privateConversationId("alice-id", "bob-id"),

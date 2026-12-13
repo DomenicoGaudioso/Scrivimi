@@ -18,6 +18,7 @@ import io.github.domenicogaudioso.mychat.p2p.tor.TorController
 import io.github.domenicogaudioso.mychat.p2p.tor.TorStatus
 import io.github.domenicogaudioso.mychat.protocol.EnvelopeValidator
 import io.github.domenicogaudioso.mychat.protocol.proto.ContentType
+import io.github.domenicogaudioso.mychat.protocol.proto.ContactRequestContent
 import io.github.domenicogaudioso.mychat.protocol.proto.Envelope
 import io.github.domenicogaudioso.mychat.protocol.proto.MediaContent
 import io.github.domenicogaudioso.mychat.protocol.proto.TextContent
@@ -55,6 +56,7 @@ data class NodeThread(val deviceId: String, val profile: String, val conversatio
 
 data class NodeUiState(
     val profile: String = "",
+    val phone: String = "",
     val status: String = "Preparazione del nodo…",
     val ready: Boolean = false,
     val contacts: Int = 0,
@@ -116,23 +118,31 @@ object NodeRuntime {
         }
     }
 
-    fun setProfile(name: String) {
+    fun setProfile(name: String, phone: String) {
         val clean = name.trim().take(40)
         if (clean.isEmpty()) return
+        val cleanPhone = phone.filter { it.isDigit() || it == '+' }
         File(appContext.filesDir, "profile.txt").writeText(clean)
-        mutableState.value = mutableState.value.copy(profile = clean)
+        File(appContext.filesDir, "phone.txt").writeText(cleanPhone)
+        mutableState.value = mutableState.value.copy(profile = clean, phone = cleanPhone)
     }
 
     fun createContactInvite(): String? {
         if (!mutableState.value.ready || !::ownDescriptor.isInitialized) return null
         return runCatching {
             val file = File(appContext.cacheDir, "contact-invite.json")
-            NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile)
+            NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile, mutableState.value.phone)
             java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(file.readBytes())
         }.getOrNull()
     }
 
     fun importContact(code: String): Boolean {
+        val saved = saveContactCard(code) ?: return false
+        scope.launch { sendContactRequest(saved.descriptor.deviceId) }
+        return true
+    }
+
+    private fun saveContactCard(code: String): ContactNode? {
         val payload = code.trim().substringAfter("data=", code.trim()).substringAfter("SCRIVIMI:", code.trim())
         return runCatching {
             val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(payload) }
@@ -144,11 +154,53 @@ object NodeRuntime {
             val contact = NodeDescriptor.read(file)
             if (contact.descriptor.deviceId == identity.deviceId) {
                 file.delete()
-                return false
+                return null
             }
-            file.renameTo(File(file.parentFile, "${contact.descriptor.deviceId}.json"))
-            true
-        }.getOrDefault(false)
+            File(file.parentFile, "${contact.descriptor.deviceId}.json").also { target ->
+                file.copyTo(target, overwrite = true)
+                file.delete()
+            }
+            contact
+        }.getOrNull()
+    }
+
+    private suspend fun sendContactRequest(contactId: String) {
+        val card = createContactInvite() ?: return
+        val file = File(appContext.filesDir, "contacts/$contactId.json")
+        val contact = runCatching { NodeDescriptor.read(file) }.getOrNull() ?: return
+        val conversationId = privateConversationId(identity.deviceId, contactId)
+        val messageId = UUID.randomUUID().toString()
+        val sequence = nextSequence++
+        val timestamp = System.currentTimeMillis()
+        val payload = ContactRequestContent.newBuilder()
+            .setDisplayName(mutableState.value.profile)
+            .setText(card)
+            .build()
+            .toByteArray()
+        val remote = SignalProtocolAddress(contactId, 1)
+        if (!registration.store.containsSession(remote)) {
+            sessions.processPreKeyBundle(remote, contact.preKeyBundle)
+        }
+        val envelope = envelope(
+            conversationId,
+            messageId,
+            sequence,
+            timestamp,
+            sessions.encrypt(remote, payload).serialize(),
+            ContentType.CONTACT_REQUEST,
+        )
+        database.outboxDao().insert(
+            OutboxEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                recipientDeviceId = contactId,
+                envelope = envelope,
+                state = "PENDING",
+                attempts = 0,
+                nextAttemptAt = 0,
+                createdAt = timestamp,
+            ),
+        )
     }
 
     fun deleteMessage(messageId: String) {
@@ -191,7 +243,10 @@ object NodeRuntime {
             runCatching { readAddressBook(appContext) }
                 .onSuccess { book ->
                     val known = synchronized(contacts) { contacts.values.map { it.profile }.toSet() }
-                    mutableState.value = mutableState.value.copy(addressBook = matchAddressBook(book, known))
+                    val knownPhones = synchronized(contacts) { contacts.values.map { it.phone }.filter { p -> p.isNotBlank() }.toSet() }
+                    mutableState.value = mutableState.value.copy(
+                        addressBook = matchAddressBook(book, known, knownPhones),
+                    )
                 }
                 .onFailure { reportError("address-book", it) }
         }
@@ -356,8 +411,11 @@ object NodeRuntime {
         apiToken = ApiTokenStore(context).getOrCreate()
         val profile = File(context.filesDir, "profile.txt").takeIf { it.exists() }
             ?.readText()?.trim()?.takeIf { it.isNotEmpty() } ?: "Nodo"
+        val phone = File(context.filesDir, "phone.txt").takeIf { it.exists() }
+            ?.readText()?.trim().orEmpty()
         mutableState.value = NodeUiState(
             profile = profile,
+            phone = phone,
             status = "Generazione delle chiavi…",
             avatar = photoStore.read(),
             apiToken = apiToken,
@@ -378,6 +436,7 @@ object NodeRuntime {
             ownDescriptor,
             registration.preKeyBundle,
             profile,
+            phone,
         )
         runCatching {
             database.conversationDao().insert(ConversationEntity(CONVERSATION_ID, "GROUP", "Chat di prova", System.currentTimeMillis()))
@@ -435,7 +494,7 @@ object NodeRuntime {
             val existing = runCatching { NodeDescriptor.read(file) }.getOrNull()
             if (existing?.descriptor?.onionAddress == ownDescriptor.onionAddress) return@forEach
             runCatching {
-                NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile)
+                NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile, mutableState.value.phone)
             }.onFailure { reportError("descriptor:${contact.profile}", it) }
         }
     }
@@ -544,6 +603,12 @@ object NodeRuntime {
                         .copy(conversationId = conversationId)
                     database.attachmentDao().insert(attachment)
                     text = media.fileName
+                }
+                ContentType.CONTACT_REQUEST -> {
+                    val request = ContactRequestContent.parseFrom(plaintext)
+                    val contact = saveContactCard(request.text)
+                    if (contact == null || contact.descriptor.deviceId != session.peerDeviceId) return@use
+                    text = "${request.displayName.ifBlank { contact.profile }} ha accettato l'invito"
                 }
                 else -> return@use
             }

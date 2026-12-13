@@ -12,12 +12,18 @@ import java.security.spec.X509EncodedKeySpec
 import java.time.Instant
 import java.util.Base64
 
-data class ContactNode(val descriptor: SignedDescriptor, val preKeyBundle: PreKeyBundle, val profile: String)
+data class ContactNode(
+    val descriptor: SignedDescriptor,
+    val preKeyBundle: PreKeyBundle,
+    val profile: String,
+    val phone: String = "",
+)
 
 object NodeDescriptor {
-    fun write(file: File, descriptor: SignedDescriptor, bundle: PreKeyBundle, profile: String) {
+    fun write(file: File, descriptor: SignedDescriptor, bundle: PreKeyBundle, profile: String, phone: String = "") {
         val json = JSONObject()
             .put("profile", profile)
+            .put("phone", phone)
             .put("onion", descriptor.onionAddress)
             .put("port", descriptor.virtualPort)
             .put("deviceId", descriptor.deviceId)
@@ -65,7 +71,7 @@ object NodeDescriptor {
             KEMPublicKey(json.getString("kyberPreKey").decoded()),
             json.getString("kyberPreKeySignature").decoded(),
         )
-        return ContactNode(descriptor, bundle, json.getString("profile"))
+        return ContactNode(descriptor, bundle, json.getString("profile"), json.optString("phone"))
     }
 
     private fun ByteArray.encoded(): String = Base64.getEncoder().encodeToString(this)
