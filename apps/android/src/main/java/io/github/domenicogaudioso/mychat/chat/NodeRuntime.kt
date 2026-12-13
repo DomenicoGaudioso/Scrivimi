@@ -586,7 +586,7 @@ object NodeRuntime {
         val pendingByConversation = database.outboxDao().allPending().groupBy { it.conversationId }
         val threads = loaded.map { contact ->
             val conversationId = privateConversationId(identity.deviceId, contact.descriptor.deviceId)
-            val last = database.messageDao().forConversation(conversationId).lastOrNull()
+            val last = database.messageDao().forConversation(conversationId).maxByOrNull { it.declaredTimestamp }
             NodeThread(
                 deviceId = contact.descriptor.deviceId,
                 profile = contact.profile,
@@ -910,7 +910,9 @@ object NodeRuntime {
         val conversationId = thread?.let { privateConversationId(identity.deviceId, it.descriptor.deviceId) }
         val attachments = conversationId?.let { database.attachmentDao().forConversation(it) }
             .orEmpty().associateBy { it.messageId }
-        val messages = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty().map {
+        val messages = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty()
+            .sortedBy { it.declaredTimestamp }
+            .map {
             val sender = if (it.senderDeviceId == identity.deviceId) {
                 mutableState.value.profile
             } else {
