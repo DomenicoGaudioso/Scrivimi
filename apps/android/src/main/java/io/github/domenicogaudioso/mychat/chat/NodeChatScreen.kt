@@ -1,5 +1,9 @@
 package io.github.domenicogaudioso.mychat.chat
 
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -50,8 +54,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -77,10 +84,16 @@ internal fun filterContacts(contacts: List<NodeContact>, query: String): List<No
 @Composable
 fun NodeChatScreen() {
     val state by NodeRuntime.state.collectAsState()
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let(NodeRuntime::updateAvatar)
+    }
     NodeChatContent(
         state = state,
         onSend = NodeRuntime::send,
         onSelectContact = NodeRuntime::selectContact,
+        onPickPhoto = {
+            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
     )
 }
 
@@ -89,6 +102,7 @@ internal fun NodeChatContent(
     state: NodeUiState,
     onSend: (String) -> Unit,
     onSelectContact: (String) -> Unit = {},
+    onPickPhoto: () -> Unit = {},
     backgroundAnimated: Boolean = true,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -130,19 +144,16 @@ internal fun NodeChatContent(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            if (state.ready) "Spazio privato attivo" else state.status,
+                            if (state.ready) "${state.contacts} contatti · Spazio privato attivo" else state.status,
                             color = SecondaryText,
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
-                    Surface(color = PanelLight, shape = CircleShape) {
-                        Text(
-                            "${state.contacts}",
-                            color = Accent,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
+                    ProfilePhotoButton(
+                        avatar = state.avatar,
+                        profile = state.profile,
+                        onClick = onPickPhoto,
+                    )
                 }
                 Spacer(Modifier.height(18.dp))
                 OutlinedTextField(
@@ -473,6 +484,50 @@ private val emojiCategories = listOf(
         ),
     ),
 )
+
+@Composable
+private fun ProfilePhotoButton(avatar: ByteArray?, profile: String, onClick: () -> Unit) {
+    val bitmap = remember(avatar) {
+        avatar?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() }.getOrNull() }
+    }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = "Cambia immagine di profilo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Surface(color = PanelLight, shape = CircleShape, modifier = Modifier.fillMaxSize()) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        profile.firstOrNull()?.uppercase() ?: "M",
+                        color = Accent,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                    )
+                }
+            }
+        }
+        Surface(
+            color = Accent,
+            shape = CircleShape,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(18.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("+", color = ScreenBackground, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+    }
+}
 
 @Composable
 private fun ProfileAvatar(profile: String, small: Boolean = false) {

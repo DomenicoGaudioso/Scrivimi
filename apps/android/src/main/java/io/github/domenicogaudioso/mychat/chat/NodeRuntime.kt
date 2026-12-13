@@ -51,6 +51,7 @@ data class NodeUiState(
     val contactList: List<NodeContact> = emptyList(),
     val threads: List<NodeThread> = emptyList(),
     val selectedContactId: String? = null,
+    val avatar: ByteArray? = null,
     val pending: Int = 0,
     val messages: List<NodeMessage> = emptyList(),
 )
@@ -67,6 +68,7 @@ object NodeRuntime {
 
     private var started = false
     private lateinit var appContext: Context
+    private lateinit var photoStore: ProfilePhotoStore
     private lateinit var database: MyChatDatabase
     private lateinit var registration: DeviceRegistration
     private lateinit var identityService: IdentityService
@@ -95,6 +97,17 @@ object NodeRuntime {
                     ready = false,
                 )
             }
+        }
+    }
+
+    fun updateAvatar(uri: android.net.Uri) {
+        scope.launch {
+            runCatching { loadProfilePhoto(appContext, uri) }
+                .onSuccess { bytes ->
+                    photoStore.write(bytes)
+                    mutableState.value = mutableState.value.copy(avatar = bytes)
+                }
+                .onFailure { reportError("avatar", it) }
         }
     }
 
@@ -129,9 +142,14 @@ object NodeRuntime {
 
     private suspend fun initialize(context: Context) {
         appContext = context
+        photoStore = ProfilePhotoStore(context)
         val profile = File(context.filesDir, "profile.txt").takeIf { it.exists() }
             ?.readText()?.trim()?.takeIf { it.isNotEmpty() } ?: "Nodo"
-        mutableState.value = NodeUiState(profile = profile, status = "Generazione delle chiavi…")
+        mutableState.value = NodeUiState(
+            profile = profile,
+            status = "Generazione delle chiavi…",
+            avatar = photoStore.read(),
+        )
         database = MyChatDatabase.create(context, DatabaseKeyProvider(context))
         identityService = IdentityService(context, "node-signal")
         registration = identityService.createDeviceIdentity()
@@ -382,6 +400,7 @@ object NodeRuntime {
             .put("ready", mutableState.value.ready)
             .put("contacts", mutableState.value.contacts)
             .put("selected", thread?.profile ?: "")
+            .put("avatar", mutableState.value.avatar != null)
             .put("threads", org.json.JSONArray().apply {
                 state.value.threads.forEach { put(org.json.JSONObject().put("profile", it.profile).put("id", it.deviceId)) }
             })
