@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -343,31 +344,134 @@ private fun ContactSearchResults(contacts: List<NodeContact>, onSelect: (String)
 
 @Composable
 private fun EmojiPicker(onSelect: (String) -> Unit) {
+    var selectedCategory by remember { mutableIntStateOf(0) }
     Surface(
         color = Panel,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(7),
-            modifier = Modifier.height(190.dp),
-            contentPadding = PaddingValues(12.dp),
-        ) {
-            items(emojis) { emoji ->
-                IconButton(onClick = { onSelect(emoji) }) {
-                    Text(emoji, fontSize = 25.sp)
+        Column {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(emojiCategories.indices.toList()) { index ->
+                    val selected = index == selectedCategory
+                    Surface(
+                        color = if (selected) Accent else PanelLight,
+                        contentColor = if (selected) ScreenBackground else PrimaryText,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.clickable { selectedCategory = index },
+                    ) {
+                        Text(
+                            emojiCategories[index].label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(8),
+                modifier = Modifier.height(210.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                items(emojiCategories[selectedCategory].emojis) { emoji ->
+                    IconButton(onClick = { onSelect(emoji) }) {
+                        Text(emoji, fontSize = 24.sp)
+                    }
                 }
             }
         }
     }
 }
 
-private val emojis = listOf(
-    "😀", "😃", "😄", "😁", "😂", "🥹", "😊",
-    "😍", "😘", "😎", "🤩", "🥳", "🤔", "🙃",
-    "👍", "👎", "👏", "🙌", "🙏", "🤝", "💪",
-    "❤️", "💙", "💚", "🔥", "✨", "🎉", "🎂",
-    "☕", "🍕", "🌞", "🌙", "⚽", "🎵", "✅",
+private data class EmojiCategory(val label: String, val emojis: List<String>)
+
+private val emojiCategories = listOf(
+    EmojiCategory(
+        "Volti",
+        listOf(
+            "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "🥲", "🥹",
+            "😊", "😇", "🙂", "🙃", "😉", "😌", "😍", "🥰", "😘", "😗",
+            "😙", "😚", "😋", "😛", "😜", "🤪", "😝", "🤑", "🤗", "🤭",
+            "🫢", "🫣", "🤫", "🤔", "🫡", "🤐", "🤨", "😐", "😑", "😶",
+            "😏", "😒", "🙄", "😬", "😮‍💨", "🤥", "😴", "🤤", "😪", "😵",
+            "🤯", "🥳", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "😱",
+            "😨", "😰", "😥", "😓", "🫠", "🤗", "🤭", "🫥", "😶‍🌫️", "🤡",
+        ),
+    ),
+    EmojiCategory(
+        "Gesti",
+        listOf(
+            "👍", "👎", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘",
+            "🤙", "👈", "👉", "👆", "👇", "☝️", "👏", "🙌", "👐", "🤲",
+            "🤝", "🙏", "✍️", "💅", "🤳", "💪", "🦾", "🫵", "🫱", "🫲",
+            "👋", "🤚", "🖐️", "✋", "🖖", "🫷", "🫸", "👊", "✊", "🤛",
+            "🤜", "👏", "🙏", "💪", "🦵", "🦶", "👀", "👁️", "🫀", "🧠",
+        ),
+    ),
+    EmojiCategory(
+        "Amore",
+        listOf(
+            "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎", "💔",
+            "❤️‍🔥", "❤️‍🩹", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💟",
+            "♥️", "💌", "💋", "🫶", "😻", "😽", "🫂", "👩‍❤️‍👨", "👨‍❤️‍👨", "👩‍❤️‍👩",
+            "🌹", "🌷", "💐", "🎁", "💍", "💎", "✨", "💫", "⭐", "🌟",
+        ),
+    ),
+    EmojiCategory(
+        "Natura",
+        listOf(
+            "🐶", "🐱", "🐭", "🐹", "🐰", "🦊", "🐻", "🐼", "🐨", "🐯",
+            "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🦆", "🦅",
+            "🦉", "🦄", "🐝", "🦋", "🐌", "🐞", "🐢", "🐍", "🦎", "🐙",
+            "🦑", "🐬", "🐳", "🦈", "🐊", "🌵", "🌲", "🌳", "🌴", "🌱",
+            "🌿", "☘️", "🍀", "🍁", "🍂", "🌻", "🌼", "🌸", "🌈", "🌞",
+        ),
+    ),
+    EmojiCategory(
+        "Cibo",
+        listOf(
+            "🍏", "🍎", "🍐", "🍊", "🍋", "🍌", "🍉", "🍇", "🍓", "🫐",
+            "🍈", "🍒", "🍑", "🥭", "🍍", "🥥", "🥝", "🍅", "🥑", "🍆",
+            "🥕", "🌽", "🌶️", "🫑", "🥒", "🥬", "🥦", "🧄", "🧅", "🍄",
+            "🥐", "🥖", "🍞", "🥨", "🧀", "🥚", "🍳", "🧇", "🥞", "🍔",
+            "🍟", "🍕", "🌭", "🥪", "🌮", "🌯", "🍝", "🍜", "🍣", "🍱",
+            "🍤", "🍚", "🍦", "🍰", "🎂", "🍫", "🍿", "☕", "🍵", "🥤",
+        ),
+    ),
+    EmojiCategory(
+        "Viaggi",
+        listOf(
+            "🚗", "🚕", "🚙", "🚌", "🚎", "🏎️", "🚓", "🚑", "🚒", "🚐",
+            "🛻", "🚚", "🚛", "🚜", "🛵", "🏍️", "🚲", "🛴", "🚶", "🏃",
+            "✈️", "🛫", "🛬", "🚁", "🚀", "🛸", "⛵", "🚤", "🛳️", "🚢",
+            "🏔️", "⛰️", "🌋", "🏕️", "🏖️", "🏝️", "🏠", "🏢", "🗼", "🗽",
+            "🌍", "🌎", "🌏", "🗺️", "🧭", "🏁", "🚦", "🛑", "🅿️", "⛽",
+        ),
+    ),
+    EmojiCategory(
+        "Oggetti",
+        listOf(
+            "⌚", "📱", "💻", "⌨️", "🖥️", "🖨️", "🖱️", "💾", "💿", "📷",
+            "📸", "🎥", "📺", "📻", "🎙️", "⏰", "⌛", "🔋", "🔌", "💡",
+            "🔦", "🕯️", "🧯", "🛠️", "🔧", "🔨", "⚙️", "🧰", "🔩", "📏",
+            "📐", "✏️", "🖊️", "📝", "📚", "📖", "🔖", "📌", "📎", "🔐",
+            "🔑", "🗝️", "💰", "💳", "🧲", "🔬", "🔭", "🩺", "💊", "🧬",
+        ),
+    ),
+    EmojiCategory(
+        "Simboli",
+        listOf(
+            "✅", "☑️", "✔️", "❌", "❎", "⭕", "🚫", "❗", "❓", "‼️",
+            "⁉️", "💯", "🔥", "⚡", "💥", "💫", "🎉", "🎊", "🏆", "🥇",
+            "🥈", "🥉", "🎯", "🎵", "🎶", "🎧", "🎤", "🎸", "🎹", "🥁",
+            "⚽", "🏀", "🏈", "⚾", "🎾", "🏐", "🏓", "🏸", "🥊", "🎮",
+            "♻️", "🔒", "🔓", "🛡️", "⚠️", "ℹ️", "🆗", "🆕", "🔴", "🟢",
+        ),
+    ),
 )
 
 @Composable
