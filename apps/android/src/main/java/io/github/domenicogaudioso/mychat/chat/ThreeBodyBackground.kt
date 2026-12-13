@@ -209,4 +209,3 @@ private fun DrawScope.drawThreeBodyTrails(
         drawPath(path, color.copy(alpha = 0.20f), style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round))
     }
 }
-
