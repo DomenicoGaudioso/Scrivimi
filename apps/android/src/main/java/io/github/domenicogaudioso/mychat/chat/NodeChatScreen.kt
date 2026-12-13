@@ -1,6 +1,7 @@
 package io.github.domenicogaudioso.mychat.chat
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -227,6 +228,24 @@ internal fun NodeChatContent(
     var scheduleMinutes by remember { mutableStateOf("30") }
     var botKeyword by remember { mutableStateOf("") }
     var botReply by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val pasteIntoActiveField: () -> Unit = {
+        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+        val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+        val uri = item?.uri
+        if (uri != null) {
+            NodeRuntime.sendMedia(uri)
+        } else {
+            val text = item?.coerceToText(context)?.toString().orEmpty().take(20_000)
+            if (text.isNotEmpty()) {
+                if (keyboardTarget == "search") {
+                    query += text.replace('\n', ' ').replace('\r', ' ')
+                } else {
+                    draft += text
+                }
+            }
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(ScreenBackground)) {
         ThreeBodyBackground(animate = backgroundAnimated)
@@ -459,6 +478,10 @@ internal fun NodeChatContent(
                                     onClick = { showAttach = false; showKeyboard = false; onPickDocument() },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Incolla") },
+                                    onClick = { showAttach = false; pasteIntoActiveField() },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Scatta foto") },
                                     onClick = { showAttach = false; showKeyboard = false; onTakePhoto() },
                                 )
@@ -554,6 +577,7 @@ internal fun NodeChatContent(
                     onBackspace = {
                         if (keyboardTarget == "search") query = removeLastCharacter(query) else draft = removeLastCharacter(draft)
                     },
+                    onPaste = pasteIntoActiveField,
                     onDone = { showKeyboard = false },
                 )
             }

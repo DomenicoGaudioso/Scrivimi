@@ -39,6 +39,7 @@ fun removeLastCharacter(value: String): String =
 fun InAppKeyboard(
     onText: (String) -> Unit,
     onBackspace: () -> Unit,
+    onPaste: () -> Unit,
     onDone: () -> Unit,
 ) {
     var shift by remember { mutableStateOf(false) }
@@ -78,7 +79,8 @@ fun InAppKeyboard(
             ) {
                 Key(if (symbols) "ABC" else "?123", onClick = { symbols = !symbols })
                 Key("⌫", onClick = onBackspace)
-                Key("spazio", modifier = Modifier.weight(3f), onClick = { onText(" ") })
+                Key("spazio", modifier = Modifier.weight(2f), onClick = { onText(" ") })
+                Key("Incolla", modifier = Modifier.weight(1.4f), onClick = onPaste)
                 Key("↵", onClick = { onText("\n") })
                 Key("✓", selected = true, onClick = onDone)
             }
