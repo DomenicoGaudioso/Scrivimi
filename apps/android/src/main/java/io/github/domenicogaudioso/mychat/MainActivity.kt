@@ -35,10 +35,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleTestMessage(intent: Intent) {
-        val text = intent.getStringExtra("test_message") ?: return
+        val text = intent.getStringExtra("test_message")
+        val contact = intent.getStringExtra("test_contact")
+        if (text == null && contact == null) return
         lifecycleScope.launch {
             NodeRuntime.state.first { it.ready }
-            NodeRuntime.send(text)
+            if (text == null) NodeRuntime.selectTest(contact!!) else NodeRuntime.sendTest(contact, text)
         }
     }
 }

@@ -2,6 +2,7 @@ package io.github.domenicogaudioso.mychat.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -71,13 +73,18 @@ internal fun filterContacts(contacts: List<NodeContact>, query: String): List<No
 @Composable
 fun NodeChatScreen() {
     val state by NodeRuntime.state.collectAsState()
-    NodeChatContent(state = state, onSend = NodeRuntime::send)
+    NodeChatContent(
+        state = state,
+        onSend = NodeRuntime::send,
+        onSelectContact = NodeRuntime::selectContact,
+    )
 }
 
 @Composable
 internal fun NodeChatContent(
     state: NodeUiState,
     onSend: (String) -> Unit,
+    onSelectContact: (String) -> Unit = {},
     backgroundAnimated: Boolean = true,
 ) {
     var draft by remember { mutableStateOf("") }
@@ -150,7 +157,36 @@ internal fun NodeChatContent(
             }
 
             AnimatedVisibility(visible = query.isNotBlank()) {
-                ContactSearchResults(filterContacts(state.contactList, query))
+                ContactSearchResults(
+                    contacts = filterContacts(state.contactList, query),
+                    onSelect = {
+                        onSelectContact(it)
+                        query = ""
+                    },
+                )
+            }
+
+            if (state.threads.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.threads, key = { it.deviceId }) { thread ->
+                        val selected = thread.deviceId == state.selectedContactId
+                        Surface(
+                            color = if (selected) Accent else Panel,
+                            contentColor = if (selected) ScreenBackground else PrimaryText,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.clickable { onSelectContact(thread.deviceId) },
+                        ) {
+                            Text(
+                                thread.profile,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
+                }
             }
 
             Row(
@@ -158,9 +194,14 @@ internal fun NodeChatContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Chat di prova", color = PrimaryText, fontWeight = FontWeight.SemiBold)
+                    val selectedProfile = state.threads.firstOrNull { it.deviceId == state.selectedContactId }?.profile
                     Text(
-                        "${state.pending} messaggi in attesa · Cifratura end-to-end",
+                        selectedProfile?.let { "Chat con $it" } ?: "Scegli un contatto",
+                        color = PrimaryText,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "${state.pending} in attesa · Chat privata cifrata",
                         color = SecondaryText,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -265,7 +306,7 @@ internal fun NodeChatContent(
 }
 
 @Composable
-private fun ContactSearchResults(contacts: List<NodeContact>) {
+private fun ContactSearchResults(contacts: List<NodeContact>, onSelect: (String) -> Unit) {
     Surface(
         color = Panel,
         shape = RoundedCornerShape(20.dp),
@@ -284,7 +325,10 @@ private fun ContactSearchResults(contacts: List<NodeContact>) {
             LazyColumn(contentPadding = PaddingValues(8.dp)) {
                 items(contacts, key = { it.deviceId }) { contact ->
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(contact.deviceId) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         ProfileAvatar(contact.profile, small = true)
@@ -366,14 +410,6 @@ private fun MessageBubble(message: NodeMessage) {
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
     ) {
-        if (!message.mine) {
-            Text(
-                message.sender,
-                style = MaterialTheme.typography.labelSmall,
-                color = SecondaryText,
-                modifier = Modifier.padding(start = 10.dp, bottom = 3.dp),
-            )
-        }
         Surface(
             color = if (message.mine) Outgoing else PanelLight,
             contentColor = PrimaryText,

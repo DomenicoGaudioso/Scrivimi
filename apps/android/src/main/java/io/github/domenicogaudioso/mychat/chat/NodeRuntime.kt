@@ -41,6 +41,7 @@ private const val CONVERSATION_ID = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
 
 data class NodeMessage(val id: String, val sender: String, val text: String, val mine: Boolean)
 data class NodeContact(val deviceId: String, val profile: String)
+data class NodeThread(val deviceId: String, val profile: String, val conversationId: String)
 
 data class NodeUiState(
     val profile: String = "",
@@ -48,9 +49,16 @@ data class NodeUiState(
     val ready: Boolean = false,
     val contacts: Int = 0,
     val contactList: List<NodeContact> = emptyList(),
+    val threads: List<NodeThread> = emptyList(),
+    val selectedContactId: String? = null,
     val pending: Int = 0,
     val messages: List<NodeMessage> = emptyList(),
 )
+
+internal fun privateConversationId(firstDeviceId: String, secondDeviceId: String): String {
+    val participants = listOf(firstDeviceId, secondDeviceId).sorted()
+    return UUID.nameUUIDFromBytes("mychat/private/${participants[0]}/${participants[1]}".toByteArray()).toString()
+}
 
 object NodeRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +77,7 @@ object NodeRuntime {
     private lateinit var onion: OnionServiceController
     private lateinit var localAddress: SignalProtocolAddress
     private val contacts = mutableMapOf<String, ContactNode>()
+    private var selectedContactId: String? = null
     private var nextSequence = 1L
 
     @Synchronized
@@ -90,8 +99,32 @@ object NodeRuntime {
     }
 
     fun send(text: String) {
-        if (text.isBlank() || !mutableState.value.ready) return
-        scope.launch { sendNow(text.trim()) }
+        val contactId = selectedContactId
+        if (text.isBlank() || !mutableState.value.ready || contactId == null) return
+        scope.launch { sendNow(text.trim(), contactId) }
+    }
+
+    fun sendTest(profile: String?, text: String) {
+        val contact = synchronized(contacts) {
+            contacts.values.firstOrNull {
+                profile == null || it.profile.equals(profile, ignoreCase = true) || it.descriptor.deviceId == profile
+            }
+        } ?: return
+        selectContact(contact.descriptor.deviceId)
+        scope.launch { sendNow(text.trim(), contact.descriptor.deviceId) }
+    }
+
+    fun selectTest(profile: String) {
+        val contact = synchronized(contacts) {
+            contacts.values.firstOrNull { it.profile.equals(profile, ignoreCase = true) }
+        } ?: return
+        selectContact(contact.descriptor.deviceId)
+    }
+
+    fun selectContact(deviceId: String) {
+        if (synchronized(contacts) { !contacts.containsKey(deviceId) }) return
+        selectedContactId = deviceId
+        scope.launch { refreshMessages() }
     }
 
     private suspend fun initialize(context: Context) {
@@ -131,7 +164,7 @@ object NodeRuntime {
         refreshMessages()
     }
 
-    private fun loadContacts(context: Context) {
+    private suspend fun loadContacts(context: Context) {
         val directory = File(context.filesDir, "contacts")
         val loaded = directory.listFiles { file -> file.extension == "json" }.orEmpty()
             .mapNotNull { file -> runCatching { NodeDescriptor.read(file) }.getOrNull() }
@@ -141,10 +174,27 @@ object NodeRuntime {
             contacts.clear()
             contacts.putAll(loaded)
         }
+        val threads = loaded.values.map {
+            NodeThread(
+                it.descriptor.deviceId,
+                it.profile,
+                privateConversationId(identity.deviceId, it.descriptor.deviceId),
+            )
+        }.sortedBy { it.profile.lowercase() }
+        if (selectedContactId !in loaded.keys) selectedContactId = threads.firstOrNull()?.deviceId
+        threads.forEach { thread ->
+            runCatching {
+                database.conversationDao().insert(
+                    ConversationEntity(thread.conversationId, "DIRECT", thread.profile, System.currentTimeMillis()),
+                )
+            }
+        }
         mutableState.value = mutableState.value.copy(
             contacts = loaded.size,
             contactList = loaded.values.map { NodeContact(it.descriptor.deviceId, it.profile) }
                 .sortedBy { it.profile.lowercase() },
+            threads = threads,
+            selectedContactId = selectedContactId,
         )
         exportContactDescriptors(context)
     }
@@ -161,18 +211,19 @@ object NodeRuntime {
         }
     }
 
-    private suspend fun sendNow(text: String) {
-        val recipients = synchronized(contacts) { contacts.values.toList() }
-        if (recipients.isEmpty()) {
-            mutableState.value = mutableState.value.copy(status = "In attesa dei contatti")
+    private suspend fun sendNow(text: String, contactId: String) {
+        val contact = synchronized(contacts) { contacts[contactId] }
+        if (contact == null) {
+            mutableState.value = mutableState.value.copy(status = "Contatto non disponibile")
             return
         }
+        val conversationId = privateConversationId(identity.deviceId, contactId)
         val messageId = UUID.randomUUID().toString()
         val sequence = nextSequence++
         val timestamp = System.currentTimeMillis()
         database.messageDao().insert(
             MessageEntity(
-                conversationId = CONVERSATION_ID,
+                conversationId = conversationId,
                 messageId = messageId,
                 senderDeviceId = identity.deviceId,
                 senderSequence = sequence,
@@ -184,35 +235,39 @@ object NodeRuntime {
             ),
         )
         val plaintext = TextContent.newBuilder().setText(text).build().toByteArray()
-        recipients.forEach { contact ->
-            val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
-            if (!registration.store.containsSession(remote)) {
-                sessions.processPreKeyBundle(remote, contact.preKeyBundle)
-            }
-            val encrypted = sessions.encrypt(remote, plaintext)
-            val envelope = envelope(messageId, sequence, timestamp, encrypted.serialize())
-            database.outboxDao().insert(
-                OutboxEntity(
-                    conversationId = CONVERSATION_ID,
-                    messageId = messageId,
-                    recipientDeviceId = contact.descriptor.deviceId,
-                    envelope = envelope,
-                    state = "PENDING",
-                    attempts = 0,
-                    nextAttemptAt = 0,
-                    createdAt = timestamp,
-                ),
-            )
+        val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
+        if (!registration.store.containsSession(remote)) {
+            sessions.processPreKeyBundle(remote, contact.preKeyBundle)
         }
+        val encrypted = sessions.encrypt(remote, plaintext)
+        val envelope = envelope(conversationId, messageId, sequence, timestamp, encrypted.serialize())
+        database.outboxDao().insert(
+            OutboxEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                recipientDeviceId = contact.descriptor.deviceId,
+                envelope = envelope,
+                state = "PENDING",
+                attempts = 0,
+                nextAttemptAt = 0,
+                createdAt = timestamp,
+            ),
+        )
         mutableState.value = mutableState.value.copy(status = "Nodo attivo")
         refreshMessages()
     }
 
-    private fun envelope(messageId: String, sequence: Long, timestamp: Long, ciphertext: ByteArray): ByteArray =
+    private fun envelope(
+        conversationId: String,
+        messageId: String,
+        sequence: Long,
+        timestamp: Long,
+        ciphertext: ByteArray,
+    ): ByteArray =
         Envelope.newBuilder()
             .setVersion(1)
             .setId(messageId)
-            .setConversationId(CONVERSATION_ID)
+            .setConversationId(conversationId)
             .setSenderDeviceId(identity.deviceId)
             .setSenderSequence(sequence)
             .setLamport(sequence)
@@ -245,13 +300,15 @@ object NodeRuntime {
             val bytes = FrameCodec().read(connection.getInputStream())
             val validated = EnvelopeValidator().validate(bytes)
             if (validated.senderDeviceId != session.peerDeviceId) return@use
+            val conversationId = privateConversationId(identity.deviceId, session.peerDeviceId)
+            if (validated.conversationId != conversationId) return@use
             val remote = SignalProtocolAddress(session.peerDeviceId, 1)
             val plaintext = sessions.decrypt(remote, validated.envelope.ciphertext.toByteArray())
             val text = TextContent.parseFrom(plaintext).text
             runCatching {
                 database.messageDao().insert(
                     MessageEntity(
-                        conversationId = validated.conversationId,
+                        conversationId = conversationId,
                         messageId = validated.id,
                         senderDeviceId = validated.senderDeviceId,
                         senderSequence = validated.senderSequence,
@@ -301,16 +358,33 @@ object NodeRuntime {
 
     private suspend fun refreshMessages() {
         if (!::database.isInitialized) return
-        val messages = database.messageDao().forConversation(CONVERSATION_ID).map {
-            val sender = synchronized(contacts) { contacts[it.senderDeviceId]?.profile } ?: it.senderDeviceId
+        val selected = selectedContactId
+        val thread = synchronized(contacts) { contacts[selected] }
+        val conversationId = thread?.let { privateConversationId(identity.deviceId, it.descriptor.deviceId) }
+        val messages = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty().map {
+            val sender = if (it.senderDeviceId == identity.deviceId) {
+                mutableState.value.profile
+            } else {
+                synchronized(contacts) { contacts[it.senderDeviceId]?.profile } ?: it.senderDeviceId
+            }
             NodeMessage(it.messageId, sender, it.body.orEmpty(), it.senderDeviceId == identity.deviceId)
         }
-        val pending = database.outboxDao().allPending().size
-        mutableState.value = mutableState.value.copy(messages = messages, pending = pending)
+        val pending = conversationId?.let { id ->
+            database.outboxDao().allPending().count { it.conversationId == id }
+        } ?: 0
+        mutableState.value = mutableState.value.copy(
+            messages = messages,
+            pending = pending,
+            selectedContactId = selected,
+        )
         val json = org.json.JSONObject()
             .put("profile", mutableState.value.profile)
             .put("ready", mutableState.value.ready)
             .put("contacts", mutableState.value.contacts)
+            .put("selected", thread?.profile ?: "")
+            .put("threads", org.json.JSONArray().apply {
+                state.value.threads.forEach { put(org.json.JSONObject().put("profile", it.profile).put("id", it.deviceId)) }
+            })
             .put("pending", pending)
             .put("messages", org.json.JSONArray().apply {
                 messages.forEach { message ->
