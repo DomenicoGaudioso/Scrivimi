@@ -30,7 +30,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         OutboxEntity::class,
         GroupOperationEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class MyChatDatabase : RoomDatabase() {
@@ -50,6 +50,17 @@ abstract class MyChatDatabase : RoomDatabase() {
         fun create(context: Context, keyProvider: DatabaseKeyProvider, name: String = "mychat.db"): MyChatDatabase =
             Room.databaseBuilder(context.applicationContext, MyChatDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(keyProvider.getOrCreate()))
+                .addMigrations(MIGRATION_1_2)
                 .build()
+
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_messages_conversationId_senderDeviceId_senderSequence`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_messages_conversationId_senderDeviceId_senderSequence` " +
+                        "ON `messages` (`conversationId`, `senderDeviceId`, `senderSequence`)",
+                )
+            }
+        }
     }
 }

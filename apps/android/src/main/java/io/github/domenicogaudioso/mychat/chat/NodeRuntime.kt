@@ -265,6 +265,19 @@ object NodeRuntime {
             sessions.encrypt(remote, payload).serialize(),
             ContentType.CONTACT_REQUEST,
         )
+        database.messageDao().insert(
+            MessageEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                senderDeviceId = identity.deviceId,
+                senderSequence = sequence,
+                lamport = sequence,
+                declaredTimestamp = timestamp,
+                contentType = "CONTACT_REQUEST",
+                body = "Invito inviato",
+                ciphertext = byteArrayOf(),
+            ),
+        )
         database.outboxDao().insert(
             OutboxEntity(
                 conversationId = conversationId,
@@ -592,7 +605,8 @@ object NodeRuntime {
         message.contentType == "IMAGE" -> "📷 Foto"
         message.contentType == "VIDEO" -> "🎬 Video"
         message.contentType == "DOCUMENT" -> "📄 ${message.body.orEmpty()}"
-        message.contentType == "CONTACT_REQUEST" -> "Invito accettato"
+        message.contentType == "CONTACT_REQUEST" ->
+            if (message.senderDeviceId == identity.deviceId) "Invito inviato" else "Invito accettato"
         else -> message.body.orEmpty()
     }
 
@@ -754,21 +768,24 @@ object NodeRuntime {
                 }
                 else -> return@use
             }
-            runCatching {
-                database.messageDao().insert(
-                    MessageEntity(
-                        conversationId = conversationId,
-                        messageId = validated.id,
-                        senderDeviceId = validated.senderDeviceId,
-                        senderSequence = validated.senderSequence,
-                        lamport = validated.lamport,
-                        declaredTimestamp = validated.envelope.declaredTimestamp,
-                        contentType = contentType.name,
-                        body = text,
-                        ciphertext = validated.envelope.ciphertext.toByteArray(),
-                    ),
-                )
-            }.onFailure { reportError("insert", it) }
+            val duplicate = database.messageDao().find(conversationId, validated.id) != null
+            if (!duplicate) {
+                runCatching {
+                    database.messageDao().insert(
+                        MessageEntity(
+                            conversationId = conversationId,
+                            messageId = validated.id,
+                            senderDeviceId = validated.senderDeviceId,
+                            senderSequence = validated.senderSequence,
+                            lamport = validated.lamport,
+                            declaredTimestamp = validated.envelope.declaredTimestamp,
+                            contentType = contentType.name,
+                            body = text,
+                            ciphertext = validated.envelope.ciphertext.toByteArray(),
+                        ),
+                    )
+                }.onFailure { reportError("insert", it) }
+            }
             Log.i("MyChatNode", "Ricevuto ${contentType.name} da ${validated.senderDeviceId}")
             FrameCodec().write(connection.getOutputStream(), "OK".toByteArray())
             if (contentType == ContentType.TEXT) triggerBots(session.peerDeviceId, text)

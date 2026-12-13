@@ -101,17 +101,18 @@ class MyChatDatabaseTest {
     }
 
     @Test
-    fun duplicateSenderSequenceWithinConversationIsRejected(): Unit = runBlocking {
+    fun duplicateSenderSequenceIsToleratedForLegacyPeers(): Unit = runBlocking {
         val db = open()
         val conversationId = UUID.randomUUID().toString()
         db.conversationDao().insert(conversation(conversationId))
 
-        assertThrows(SQLiteConstraintException::class.java) {
-            runBlocking {
-                db.messageDao().insert(message(conversationId, UUID.randomUUID().toString()))
-                db.messageDao().insert(message(conversationId, UUID.randomUUID().toString()))
-            }
-        }
+        val first = UUID.randomUUID().toString()
+        val second = UUID.randomUUID().toString()
+        db.messageDao().insert(message(conversationId, first))
+        db.messageDao().insert(message(conversationId, second))
+
+        assertNotNull(db.messageDao().find(conversationId, first))
+        assertNotNull(db.messageDao().find(conversationId, second))
     }
 
     @Test

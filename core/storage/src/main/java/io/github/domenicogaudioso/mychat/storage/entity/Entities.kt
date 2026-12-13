@@ -33,7 +33,7 @@ data class ConversationEntity(
     tableName = "messages",
     indices = [
         Index(value = ["conversationId", "messageId"], unique = true),
-        Index(value = ["conversationId", "senderDeviceId", "senderSequence"], unique = true),
+        Index(value = ["conversationId", "senderDeviceId", "senderSequence"], unique = false),
     ],
 )
 data class MessageEntity(
