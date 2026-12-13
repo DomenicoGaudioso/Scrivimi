@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -74,12 +75,28 @@ fun NodeChatScreen() {
 }
 
 @Composable
-internal fun NodeChatContent(state: NodeUiState, onSend: (String) -> Unit) {
+internal fun NodeChatContent(
+    state: NodeUiState,
+    onSend: (String) -> Unit,
+    backgroundAnimated: Boolean = true,
+) {
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = ScreenBackground) {
+    Box(modifier = Modifier.fillMaxSize().background(ScreenBackground)) {
+        ThreeBodyBackground(animate = backgroundAnimated)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color(0x18030B12),
+                        0.55f to Color(0x59030B12),
+                        1f to Color(0xE607161E),
+                    ),
+                ),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()

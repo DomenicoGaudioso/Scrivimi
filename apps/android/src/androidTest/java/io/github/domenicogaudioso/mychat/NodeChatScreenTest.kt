@@ -34,6 +34,7 @@ class NodeChatScreenTest {
                         ),
                     ),
                     onSend = {},
+                    backgroundAnimated = false,
                 )
             }
         }
@@ -52,6 +53,7 @@ class NodeChatScreenTest {
                 NodeChatContent(
                     state = NodeUiState(profile = "Io", ready = true),
                     onSend = { sent = it },
+                    backgroundAnimated = false,
                 )
             }
         }
