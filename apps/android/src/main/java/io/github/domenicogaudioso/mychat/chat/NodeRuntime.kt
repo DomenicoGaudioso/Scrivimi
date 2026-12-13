@@ -52,7 +52,15 @@ data class NodeMessage(
     val mediaPath: String? = null,
 )
 data class NodeContact(val deviceId: String, val profile: String)
-data class NodeThread(val deviceId: String, val profile: String, val conversationId: String)
+data class NodeThread(
+    val deviceId: String,
+    val profile: String,
+    val conversationId: String,
+    val phone: String = "",
+    val lastText: String = "",
+    val lastTime: Long = 0L,
+    val pending: Int = 0,
+)
 
 data class NodeUiState(
     val profile: String = "",
@@ -131,7 +139,7 @@ object NodeRuntime {
         if (!mutableState.value.ready || !::ownDescriptor.isInitialized) return null
         return runCatching {
             val file = File(appContext.cacheDir, "contact-invite.json")
-            NodeDescriptor.write(file, ownDescriptor, identityService.issuePreKeyBundle(), mutableState.value.profile, mutableState.value.phone)
+            NodeDescriptor.writeRouting(file, ownDescriptor, mutableState.value.profile, mutableState.value.phone)
             val compact = NodeDescriptor.compactJson(file).toByteArray()
             val compressed = java.io.ByteArrayOutputStream().use { output ->
                 java.util.zip.GZIPOutputStream(output).use { it.write(compact) }
@@ -143,12 +151,23 @@ object NodeRuntime {
 
     fun importContact(code: String): Boolean {
         val saved = saveContactCard(code) ?: return false
-        scope.launch { sendContactRequest(saved.descriptor.deviceId) }
+        synchronized(contacts) { contacts[saved.descriptor.deviceId] = saved }
+        selectContact(saved.descriptor.deviceId)
+        scope.launch {
+            if (bootstrapContact(saved.descriptor.deviceId)) {
+                sendContactRequest(saved.descriptor.deviceId)
+            }
+        }
         return true
     }
 
+    fun clearSelection() {
+        selectedContactId = null
+        scope.launch { refreshMessages() }
+    }
+
     private fun saveContactCard(code: String): ContactNode? {
-        val payload = code.trim().substringAfter("data=", code.trim()).substringAfter("SCRIVIMI:", code.trim())
+        val payload = InviteLink.extractPayload(code)
         return runCatching {
             val decoded = runCatching { java.util.Base64.getUrlDecoder().decode(payload) }
                 .recoverCatching { java.util.Base64.getDecoder().decode(payload) }
@@ -168,22 +187,63 @@ object NodeRuntime {
             file.parentFile?.mkdirs()
             file.writeText(standard)
             val contact = NodeDescriptor.read(file)
-            if (contact.descriptor.deviceId == identity.deviceId) {
+            if (contact.descriptor.deviceId == identity.deviceId || !NodeDescriptor.verifyDescriptor(contact.descriptor)) {
                 file.delete()
                 return null
             }
-            File(file.parentFile, "${contact.descriptor.deviceId}.json").also { target ->
+            val target = File(file.parentFile, "${contact.descriptor.deviceId}.json")
+            val existing = runCatching { NodeDescriptor.read(target) }.getOrNull()
+            val result = if (contact.preKeyBundle == null && existing?.preKeyBundle != null) {
+                file.delete()
+                existing
+            } else {
                 file.copyTo(target, overwrite = true)
                 file.delete()
+                contact
             }
-            contact
+            synchronized(contacts) { contacts[result.descriptor.deviceId] = result }
+            result
         }.getOrNull()
     }
 
+    private fun createFullCard(): String? = runCatching {
+        val file = File(appContext.cacheDir, "contact-full.json")
+        NodeDescriptor.write(
+            file,
+            ownDescriptor,
+            identityService.issuePreKeyBundle(),
+            mutableState.value.profile,
+            mutableState.value.phone,
+        )
+        file.readText()
+    }.getOrNull()
+
+    private suspend fun bootstrapContact(deviceId: String): Boolean {
+        val contact = synchronized(contacts) { contacts[deviceId] } ?: return false
+        if (contact.preKeyBundle != null) return true
+        val ownCard = createFullCard() ?: return false
+        return runCatching {
+            P2PConnection(tor).connect(contact.descriptor, identity).use { connection ->
+                connection.send(ownCard.toByteArray(Charsets.UTF_8))
+                val reply = String(connection.receive(), Charsets.UTF_8)
+                val saved = saveContactCard(reply)
+                saved != null && saved.descriptor.deviceId == deviceId && saved.preKeyBundle != null
+            }
+        }.getOrElse {
+            reportError("bootstrap:$deviceId", it)
+            false
+        }
+    }
+
     private suspend fun sendContactRequest(contactId: String) {
-        val card = createContactInvite() ?: return
         val file = File(appContext.filesDir, "contacts/$contactId.json")
         val contact = runCatching { NodeDescriptor.read(file) }.getOrNull() ?: return
+        val remote = SignalProtocolAddress(contactId, 1)
+        if (!registration.store.containsSession(remote)) {
+            val bundle = contact.preKeyBundle ?: return
+            sessions.processPreKeyBundle(remote, bundle)
+        }
+        val card = createContactInvite() ?: return
         val conversationId = privateConversationId(identity.deviceId, contactId)
         val messageId = UUID.randomUUID().toString()
         val sequence = nextSequence++
@@ -193,10 +253,6 @@ object NodeRuntime {
             .setText(card)
             .build()
             .toByteArray()
-        val remote = SignalProtocolAddress(contactId, 1)
-        if (!registration.store.containsSession(remote)) {
-            sessions.processPreKeyBundle(remote, contact.preKeyBundle)
-        }
         val envelope = envelope(
             conversationId,
             messageId,
@@ -331,13 +387,20 @@ object NodeRuntime {
             .build()
             .toByteArray()
         val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
-        if (!registration.store.containsSession(remote)) sessions.processPreKeyBundle(remote, contact.preKeyBundle)
+        if (!registration.store.containsSession(remote)) {
+            contact.preKeyBundle?.let { sessions.processPreKeyBundle(remote, it) }
+        }
+        val encrypted = if (registration.store.containsSession(remote)) {
+            sessions.encrypt(remote, payload).serialize()
+        } else {
+            ByteArray(0)
+        }
         val envelope = envelope(
             conversationId,
             messageId,
             sequence,
             timestamp,
-            sessions.encrypt(remote, payload).serialize(),
+            encrypted,
             contentType,
         )
         database.outboxDao().insert(
@@ -478,18 +541,16 @@ object NodeRuntime {
             contacts.clear()
             contacts.putAll(loaded)
         }
-        val threads = loaded.values.map {
-            NodeThread(
-                it.descriptor.deviceId,
-                it.profile,
-                privateConversationId(identity.deviceId, it.descriptor.deviceId),
-            )
-        }.sortedBy { it.profile.lowercase() }
-        if (selectedContactId !in loaded.keys) selectedContactId = threads.firstOrNull()?.deviceId
-        threads.forEach { thread ->
+        if (selectedContactId !in loaded.keys) selectedContactId = null
+        loaded.values.forEach { contact ->
             runCatching {
                 database.conversationDao().insert(
-                    ConversationEntity(thread.conversationId, "DIRECT", thread.profile, System.currentTimeMillis()),
+                    ConversationEntity(
+                        privateConversationId(identity.deviceId, contact.descriptor.deviceId),
+                        "DIRECT",
+                        contact.profile,
+                        System.currentTimeMillis(),
+                    ),
                 )
             }
         }
@@ -497,10 +558,39 @@ object NodeRuntime {
             contacts = loaded.size,
             contactList = loaded.values.map { NodeContact(it.descriptor.deviceId, it.profile) }
                 .sortedBy { it.profile.lowercase() },
-            threads = threads,
             selectedContactId = selectedContactId,
         )
+        publishThreads()
         exportContactDescriptors(context)
+    }
+
+    private suspend fun publishThreads() {
+        if (!::database.isInitialized) return
+        val loaded = synchronized(contacts) { contacts.values.toList() }
+        val pendingByConversation = database.outboxDao().allPending().groupBy { it.conversationId }
+        val threads = loaded.map { contact ->
+            val conversationId = privateConversationId(identity.deviceId, contact.descriptor.deviceId)
+            val last = database.messageDao().forConversation(conversationId).lastOrNull()
+            NodeThread(
+                deviceId = contact.descriptor.deviceId,
+                profile = contact.profile,
+                conversationId = conversationId,
+                phone = contact.phone,
+                lastText = previewOf(last),
+                lastTime = last?.declaredTimestamp ?: 0L,
+                pending = pendingByConversation[conversationId]?.size ?: 0,
+            )
+        }.sortedWith(compareByDescending<NodeThread> { it.lastTime }.thenBy { it.profile.lowercase() })
+        mutableState.value = mutableState.value.copy(threads = threads)
+    }
+
+    private fun previewOf(message: MessageEntity?): String = when {
+        message == null -> "Nessun messaggio"
+        message.contentType == "IMAGE" -> "📷 Foto"
+        message.contentType == "VIDEO" -> "🎬 Video"
+        message.contentType == "DOCUMENT" -> "📄 ${message.body.orEmpty()}"
+        message.contentType == "CONTACT_REQUEST" -> "Invito accettato"
+        else -> message.body.orEmpty()
     }
 
     private fun exportContactDescriptors(context: Context) {
@@ -541,10 +631,14 @@ object NodeRuntime {
         val plaintext = TextContent.newBuilder().setText(text).build().toByteArray()
         val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
         if (!registration.store.containsSession(remote)) {
-            sessions.processPreKeyBundle(remote, contact.preKeyBundle)
+            contact.preKeyBundle?.let { sessions.processPreKeyBundle(remote, it) }
         }
-        val encrypted = sessions.encrypt(remote, plaintext)
-        val envelope = envelope(conversationId, messageId, sequence, timestamp, encrypted.serialize())
+        val encrypted = if (registration.store.containsSession(remote)) {
+            sessions.encrypt(remote, plaintext).serialize()
+        } else {
+            ByteArray(0)
+        }
+        val envelope = envelope(conversationId, messageId, sequence, timestamp, encrypted)
         database.outboxDao().insert(
             OutboxEntity(
                 conversationId = conversationId,
@@ -603,6 +697,16 @@ object NodeRuntime {
                 emptySet(),
             )
             val bytes = FrameCodec().read(connection.getInputStream())
+            if (bytes.isNotEmpty() && bytes[0] == '{'.code.toByte()) {
+                val card = saveContactCard(String(bytes, Charsets.UTF_8)) ?: return@use
+                if (card.descriptor.deviceId != session.peerDeviceId) return@use
+                if (!card.descriptor.publicKey.encoded.contentEquals(session.peerPublicKey.encoded)) return@use
+                createFullCard()?.let {
+                    FrameCodec().write(connection.getOutputStream(), it.toByteArray(Charsets.UTF_8))
+                }
+                refreshMessages()
+                return@use
+            }
             val validated = EnvelopeValidator().validate(bytes)
             if (validated.senderDeviceId != session.peerDeviceId) return@use
             val conversationId = privateConversationId(identity.deviceId, session.peerDeviceId)
@@ -655,9 +759,25 @@ object NodeRuntime {
             val pending = database.outboxDao().allPending()
             pending.forEach { item ->
                 val contact = synchronized(contacts) { contacts[item.recipientDeviceId] } ?: return@forEach
+                val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
+                if (!registration.store.containsSession(remote)) {
+                    val bundle = contact.preKeyBundle
+                    if (bundle != null) {
+                        runCatching { sessions.processPreKeyBundle(remote, bundle) }
+                            .onFailure { reportError("session:${item.recipientDeviceId}", it) }
+                    } else {
+                        bootstrapContact(contact.descriptor.deviceId)
+                    }
+                }
+                if (!registration.store.containsSession(remote)) return@forEach
+                val bytes = if (item.envelope.isEmpty()) {
+                    encryptStored(item) ?: return@forEach
+                } else {
+                    item.envelope
+                }
                 runCatching {
                     P2PConnection(tor).connect(contact.descriptor, identity).use { connection ->
-                        connection.send(item.envelope)
+                        connection.send(bytes)
                         val acknowledgement = String(connection.receive())
                         if (acknowledgement == "OK") database.outboxDao().updateState(item.id, "DELIVERED")
                     }
@@ -666,6 +786,47 @@ object NodeRuntime {
             refreshMessages()
             delay(2_000)
         }
+    }
+
+    private suspend fun encryptStored(item: OutboxEntity): ByteArray? {
+        val message = database.messageDao().find(item.conversationId, item.messageId) ?: return null
+        val remote = SignalProtocolAddress(item.recipientDeviceId, 1)
+        val payload = when (message.contentType) {
+            "TEXT" -> TextContent.newBuilder().setText(message.body.orEmpty()).build().toByteArray()
+            "IMAGE", "VIDEO", "DOCUMENT" -> {
+                val attachment = database.attachmentDao().forMessage(item.messageId).firstOrNull() ?: return null
+                val bytes = mediaVault.read(attachment.encryptedPath) ?: return null
+                MediaContent.newBuilder()
+                    .setKind(message.contentType)
+                    .setMimeType(mimeForFileName(message.body.orEmpty()))
+                    .setFileName(message.body.orEmpty())
+                    .setData(ByteString.copyFrom(bytes))
+                    .build()
+                    .toByteArray()
+            }
+            else -> return null
+        }
+        return runCatching {
+            envelope(
+                item.conversationId,
+                item.messageId,
+                message.senderSequence,
+                message.declaredTimestamp,
+                sessions.encrypt(remote, payload).serialize(),
+                ContentType.valueOf(message.contentType),
+            )
+        }.getOrNull()
+    }
+
+    private fun mimeForFileName(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        "pdf" -> "application/pdf"
+        "txt" -> "text/plain"
+        else -> "application/octet-stream"
     }
 
     private suspend fun automationLoop() {
@@ -732,5 +893,6 @@ object NodeRuntime {
             pending = pending,
             selectedContactId = selected,
         )
+        publishThreads()
     }
 }

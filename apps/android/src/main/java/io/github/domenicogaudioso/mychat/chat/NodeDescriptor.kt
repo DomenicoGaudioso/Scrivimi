@@ -14,13 +14,20 @@ import java.util.Base64
 
 data class ContactNode(
     val descriptor: SignedDescriptor,
-    val preKeyBundle: PreKeyBundle,
+    val preKeyBundle: PreKeyBundle?,
     val profile: String,
     val phone: String = "",
 )
 
 object NodeDescriptor {
-    fun write(file: File, descriptor: SignedDescriptor, bundle: PreKeyBundle, profile: String, phone: String = "") {
+    fun write(
+        file: File,
+        descriptor: SignedDescriptor,
+        bundle: PreKeyBundle,
+        profile: String,
+        phone: String = "",
+        includeKyber: Boolean = true,
+    ) {
         val json = JSONObject()
             .put("profile", profile)
             .put("phone", phone)
@@ -38,12 +45,37 @@ object NodeDescriptor {
             .put("signedPreKey", bundle.signedPreKey.serialize().encoded())
             .put("signedPreKeySignature", bundle.signedPreKeySignature.encoded())
             .put("identityKey", bundle.identityKey.serialize().encoded())
-            .put("kyberPreKeyId", bundle.kyberPreKeyId)
-            .put("kyberPreKey", bundle.kyberPreKey.serialize().encoded())
-            .put("kyberPreKeySignature", bundle.kyberPreKeySignature.encoded())
+        if (includeKyber && bundle.kyberPreKey != null) {
+            json.put("kyberPreKeyId", bundle.kyberPreKeyId)
+            json.put("kyberPreKey", bundle.kyberPreKey.serialize().encoded())
+            json.put("kyberPreKeySignature", bundle.kyberPreKeySignature.encoded())
+        }
         file.parentFile?.mkdirs()
         file.writeText(json.toString())
     }
+
+    fun writeRouting(file: File, descriptor: SignedDescriptor, profile: String, phone: String = "") {
+        val json = JSONObject()
+            .put("profile", profile)
+            .put("phone", phone)
+            .put("onion", descriptor.onionAddress)
+            .put("port", descriptor.virtualPort)
+            .put("deviceId", descriptor.deviceId)
+            .put("transportKey", descriptor.publicKey.encoded.encoded())
+            .put("publishedAt", descriptor.publishedAt.toString())
+            .put("descriptorSignature", descriptor.signature.encoded())
+        file.parentFile?.mkdirs()
+        file.writeText(json.toString())
+    }
+
+    fun verifyDescriptor(descriptor: SignedDescriptor): Boolean = runCatching {
+        val signature = TransportCrypto.signature()
+        signature.initVerify(descriptor.publicKey)
+        signature.update(
+            "${descriptor.onionAddress}\n${descriptor.deviceId}\n${descriptor.publishedAt}".toByteArray(),
+        )
+        signature.verify(descriptor.signature)
+    }.getOrDefault(false)
 
     fun read(file: File): ContactNode {
         val json = JSONObject(file.readText())
@@ -58,19 +90,23 @@ object NodeDescriptor {
             Instant.parse(json.getString("publishedAt")),
             json.getString("descriptorSignature").decoded(),
         )
-        val bundle = PreKeyBundle(
-            json.getInt("registrationId"),
-            json.getInt("signalDeviceId"),
-            json.getInt("preKeyId"),
-            ECPublicKey(json.getString("preKey").decoded()),
-            json.getInt("signedPreKeyId"),
-            ECPublicKey(json.getString("signedPreKey").decoded()),
-            json.getString("signedPreKeySignature").decoded(),
-            IdentityKey(json.getString("identityKey").decoded()),
-            json.getInt("kyberPreKeyId"),
-            KEMPublicKey(json.getString("kyberPreKey").decoded()),
-            json.getString("kyberPreKeySignature").decoded(),
-        )
+        val bundle = if (json.has("preKey") && json.has("kyberPreKey")) {
+            PreKeyBundle(
+                json.getInt("registrationId"),
+                json.getInt("signalDeviceId"),
+                json.getInt("preKeyId"),
+                ECPublicKey(json.getString("preKey").decoded()),
+                json.getInt("signedPreKeyId"),
+                ECPublicKey(json.getString("signedPreKey").decoded()),
+                json.getString("signedPreKeySignature").decoded(),
+                IdentityKey(json.getString("identityKey").decoded()),
+                json.getInt("kyberPreKeyId"),
+                KEMPublicKey(json.getString("kyberPreKey").decoded()),
+                json.getString("kyberPreKeySignature").decoded(),
+            )
+        } else {
+            null
+        }
         return ContactNode(descriptor, bundle, json.getString("profile"), json.optString("phone"))
     }
 
