@@ -3,7 +3,10 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "assets/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "assets/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,7 +27,10 @@ jobs:
       - name: Test and assemble
         run: ./gradlew testDebugUnitTest :core:transport:test :apps:desktop:test :services:identity:test :apps:android:assembleDebug
 
+  # Test su emulatore con una vera connessione Tor: lenti e dipendenti dalla rete,
+  # quindi si avviano solo a mano (Actions -> CI -> Run workflow).
   android-instrumentation:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
