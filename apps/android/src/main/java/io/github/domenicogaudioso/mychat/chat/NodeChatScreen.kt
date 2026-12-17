@@ -227,6 +227,17 @@ fun NodeChatScreen() {
         onShareInvite = { code -> shareInviteCode(code, null) },
         onImportContact = NodeRuntime::importContact,
         onDeleteMessage = NodeRuntime::deleteMessage,
+        onLinkComputer = {
+            qrScanner.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Inquadra il QR mostrato da chatBox sul computer")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(true),
+            )
+        },
+        onUnlinkComputer = NodeRuntime::unlinkComputer,
+        onClearLinkMessage = NodeRuntime::clearLinkMessage,
     )
 }
 
@@ -251,8 +262,12 @@ internal fun NodeChatContent(
     onShareInvite: (String) -> Unit = {},
     onImportContact: (String) -> Boolean = { false },
     onDeleteMessage: (String) -> Unit = {},
+    onLinkComputer: () -> Unit = {},
+    onUnlinkComputer: (String) -> Unit = {},
+    onClearLinkMessage: () -> Unit = {},
     backgroundAnimated: Boolean = true,
 ) {
+    var showComputers by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
@@ -324,6 +339,7 @@ internal fun NodeChatContent(
                     onQueryChange = { query = it },
                     onOpenThread = onSelectContact,
                     onNewContact = { showNewContact = true },
+                    onComputers = { onClearLinkMessage(); showComputers = true },
                     onSyncContacts = onSyncContacts,
                     onInvite = onInvite,
                     onPickPhoto = onPickPhoto,
@@ -365,6 +381,14 @@ internal fun NodeChatContent(
                     onDeleteMessage = { messageToDelete = it },
                 )
             }
+        }
+        if (showComputers) {
+            ComputersDialog(
+                state = state,
+                onLink = onLinkComputer,
+                onUnlink = onUnlinkComputer,
+                onDismiss = { showComputers = false },
+            )
         }
         if (showNewContact) {
             AlertDialog(
@@ -661,6 +685,7 @@ private fun ChatListView(
     onSyncContacts: () -> Unit,
     onInvite: (AddressBookContact) -> Unit,
     onPickPhoto: () -> Unit,
+    onComputers: () -> Unit = {},
 ) {
     val visibleThreads = filterThreads(state.threads, query)
     val bookEntries = state.addressBook.filter {
@@ -686,6 +711,13 @@ private fun ChatListView(
                         if (state.ready) "${state.contacts} contatti · Spazio privato attivo" else state.status,
                         color = SecondaryText,
                         style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                IconButton(onClick = onComputers, modifier = Modifier.testTag("computers_button")) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_desktop),
+                        contentDescription = "Computer collegati",
+                        tint = if (state.linkedComputers.any { it.connected }) Accent else SecondaryText,
                     )
                 }
                 ProfilePhotoButton(
@@ -1461,4 +1493,65 @@ private fun MediaPreview(message: NodeMessage) {
             )
         }
     }
+}
+
+@Composable
+private fun ComputersDialog(
+    state: NodeUiState,
+    onLink: () -> Unit,
+    onUnlink: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Computer collegati") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Usa chatBox anche sul computer, come Telegram Desktop. Apri chatBox sul PC o sul Mac " +
+                        "e inquadra il QR che compare. Il computer passa dal telefono: tienilo acceso e connesso.",
+                    color = SecondaryText,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (state.linkMessage.isNotBlank()) {
+                    Text(state.linkMessage, color = Accent, style = MaterialTheme.typography.bodyMedium)
+                }
+                state.linkedComputers.forEach { computer ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(PanelLight, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_desktop),
+                            contentDescription = null,
+                            tint = if (computer.connected) Accent else SecondaryText,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(computer.name, color = PrimaryText, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (computer.connected) "Connesso ora" else "Collegato il ${formatTime(computer.linkedAt)}",
+                                color = SecondaryText,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        TextButton(onClick = { onUnlink(computer.deviceId) }) { Text("Scollega", color = Color(0xFFFB7185)) }
+                    }
+                }
+                Button(
+                    onClick = onLink,
+                    modifier = Modifier.fillMaxWidth().testTag("link_computer_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+                ) { Text("Collega un computer") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi", color = Accent) } },
+        containerColor = Panel,
+        titleContentColor = PrimaryText,
+        textContentColor = PrimaryText,
+    )
 }

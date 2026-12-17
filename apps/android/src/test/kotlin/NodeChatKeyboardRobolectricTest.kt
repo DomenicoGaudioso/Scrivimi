@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import io.github.domenicogaudioso.mychat.chat.LinkedComputer
 import io.github.domenicogaudioso.mychat.chat.NodeChatContent
 import io.github.domenicogaudioso.mychat.chat.NodeMessage
 import io.github.domenicogaudioso.mychat.chat.NodeThread
@@ -186,5 +187,38 @@ class NodeChatKeyboardRobolectricTest {
 
         compose.onNodeWithTag("back_button").performClick()
         assertTrue(backCalled)
+    }
+
+    @Test
+    fun computersDialogListsLinkedComputersAndOffersLinkAndUnlink() {
+        var linkRequested = false
+        var unlinked: String? = null
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(
+                        profile = "Io",
+                        ready = true,
+                        threads = threads,
+                        linkedComputers = listOf(LinkedComputer("pc-1", "PC ufficio · Windows", 1L, connected = true)),
+                        linkMessage = "PC ufficio collegato",
+                    ),
+                    onSend = {},
+                    onLinkComputer = { linkRequested = true },
+                    onUnlinkComputer = { unlinked = it },
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("computers_button").performClick()
+        compose.onNodeWithText("Computer collegati").assertIsDisplayed()
+        compose.onNodeWithText("PC ufficio · Windows").assertIsDisplayed()
+        compose.onNodeWithText("Connesso ora").assertIsDisplayed()
+        compose.onNodeWithText("PC ufficio collegato").assertIsDisplayed()
+        compose.onNodeWithTag("link_computer_button").performClick()
+        assertTrue(linkRequested)
+        compose.onNodeWithText("Scollega").performClick()
+        assertEquals("pc-1", unlinked)
     }
 }

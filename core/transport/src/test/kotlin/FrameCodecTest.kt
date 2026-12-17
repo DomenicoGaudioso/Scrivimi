@@ -1,10 +1,8 @@
 package io.github.domenicogaudioso.mychat.p2p
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
@@ -12,7 +10,6 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
 
-@RunWith(AndroidJUnit4::class)
 class FrameCodecTest {
     @Test
     fun writesLengthPrefixedBinaryFrame() {

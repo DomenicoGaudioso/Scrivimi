@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 rootProject.name = "Scrivimi"
 
 include(":apps:android")
+include(":apps:desktop")
+include(":core:transport")
 include(":core:protocol")
 include(":core:crypto")
 include(":core:storage")

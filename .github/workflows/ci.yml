@@ -22,7 +22,7 @@ jobs:
       - name: Verify Gradle wrapper
         uses: gradle/actions/wrapper-validation@v4
       - name: Test and assemble
-        run: ./gradlew testDebugUnitTest :services:identity:test :apps:android:assembleDebug
+        run: ./gradlew testDebugUnitTest :core:transport:test :apps:desktop:test :services:identity:test :apps:android:assembleDebug
 
   android-instrumentation:
     runs-on: ubuntu-latest

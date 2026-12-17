@@ -1,0 +1,71 @@
+name: Desktop
+
+# Installer di chatBox desktop per Windows, macOS e Linux, con il Tor ufficiale incluso.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "core/transport/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            tasks: packageDeb packageRpm
+            name: linux
+          - os: windows-latest
+            tasks: packageMsi packageExe
+            name: windows
+          - os: macos-latest
+            tasks: packageDmg
+            name: macos-apple-silicon
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install rpm tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+      - name: Test
+        run: ./gradlew :core:transport:test :apps:desktop:test
+      - name: Package
+        shell: bash
+        run: |
+          for task in ${{ matrix.tasks }}; do
+            ./gradlew ":apps:desktop:$task"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chatBox-desktop-${{ matrix.name }}
+          path: |
+            apps/desktop/build/compose/binaries/main/deb/*.deb
+            apps/desktop/build/compose/binaries/main/rpm/*.rpm
+            apps/desktop/build/compose/binaries/main/msi/*.msi
+            apps/desktop/build/compose/binaries/main/exe/*.exe
+            apps/desktop/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "chatBox $GITHUB_REF_NAME"
+          find apps/desktop/build/compose/binaries/main -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.exe' -o -name '*.dmg' \) \
+            -exec gh release upload "$GITHUB_REF_NAME" {} --clobber \;

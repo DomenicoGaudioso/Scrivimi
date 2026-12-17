@@ -71,10 +71,14 @@ libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libs
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version = "2.1.4" }
 tor-android = { module = "info.guardianproject:tor-android", version.ref = "torAndroid" }
 eddsa = { module = "net.i2p.crypto:eddsa", version = "0.3.0" }
+org-json = { module = "org.json:json", version = "20250517" }
+zxing-javase = { module = "com.google.zxing:javase", version.ref = "zxing" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 
 [plugins]
+compose-multiplatform = { id = "org.jetbrains.compose", version = "1.9.3" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

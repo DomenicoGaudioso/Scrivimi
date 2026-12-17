@@ -46,7 +46,7 @@ class OnionServiceControllerTest {
                 }
                 Thread(server).start()
 
-                P2PConnection(status).connect(descriptor, clientIdentity).use { connection ->
+                P2PConnection(status.socksPort).connect(descriptor, clientIdentity).use { connection ->
                     connection.send(payload)
                 }
 

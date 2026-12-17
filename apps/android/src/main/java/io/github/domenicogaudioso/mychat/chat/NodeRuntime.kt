@@ -6,6 +6,14 @@ import com.google.protobuf.ByteString
 import io.github.domenicogaudioso.mychat.crypto.DeviceRegistration
 import io.github.domenicogaudioso.mychat.crypto.IdentityService
 import io.github.domenicogaudioso.mychat.crypto.SessionService
+import io.github.domenicogaudioso.mychat.link.LinkChannel
+import io.github.domenicogaudioso.mychat.link.LinkCodes
+import io.github.domenicogaudioso.mychat.link.LinkHost
+import io.github.domenicogaudioso.mychat.link.LinkHub
+import io.github.domenicogaudioso.mychat.link.LinkMedia
+import io.github.domenicogaudioso.mychat.link.LinkPairing
+import io.github.domenicogaudioso.mychat.link.LinkServerSession
+import io.github.domenicogaudioso.mychat.link.LinkedDevice
 import io.github.domenicogaudioso.mychat.p2p.FrameCodec
 import io.github.domenicogaudioso.mychat.p2p.HandshakeService
 import io.github.domenicogaudioso.mychat.p2p.tor.OnionKeyStore
@@ -54,6 +62,7 @@ data class NodeMessage(
     val mediaPath: String? = null,
 )
 data class NodeContact(val deviceId: String, val profile: String)
+data class LinkedComputer(val deviceId: String, val name: String, val linkedAt: Long, val connected: Boolean)
 data class NodeThread(
     val deviceId: String,
     val profile: String,
@@ -78,6 +87,8 @@ data class NodeUiState(
     val apiToken: String = "",
     val pending: Int = 0,
     val messages: List<NodeMessage> = emptyList(),
+    val linkedComputers: List<LinkedComputer> = emptyList(),
+    val linkMessage: String = "",
 )
 
 internal fun privateConversationId(firstDeviceId: String, secondDeviceId: String): String {
@@ -117,6 +128,7 @@ object NodeRuntime {
     private val contacts = mutableMapOf<String, ContactNode>()
     private var selectedContactId: String? = null
     private var nextSequence = 1L
+    private val linkHub = LinkHub()
 
     @Synchronized
     fun start(context: Context) {
@@ -160,6 +172,7 @@ object NodeRuntime {
     }
 
     fun importContact(code: String): Boolean {
+        if (LinkCodes.isLinkCode(code)) return linkComputer(code)
         val saved = saveContactCard(code) ?: return false
         synchronized(contacts) { contacts[saved.descriptor.deviceId] = saved }
         selectContact(saved.descriptor.deviceId)
@@ -237,7 +250,7 @@ object NodeRuntime {
         if (contact.preKeyBundle != null) return true
         val ownCard = createFullCard() ?: return false
         return runCatching {
-            P2PConnection(tor).connect(contact.descriptor, identity).use { connection ->
+            P2PConnection(tor.socksPort).connect(contact.descriptor, identity).use { connection ->
                 connection.send(ownCard.toByteArray(Charsets.UTF_8))
                 val reply = String(connection.receive(), Charsets.UTF_8)
                 val saved = saveContactCard(reply)
@@ -560,6 +573,7 @@ object NodeRuntime {
             database.conversationDao().insert(ConversationEntity(CONVERSATION_ID, "GROUP", "Chat di prova", System.currentTimeMillis()))
         }
         loadContacts(context)
+        publishLinkedComputers()
         nextSequence = (database.messageDao().maxSequenceForDevice(identity.deviceId) ?: 0L) + 1
         scope.launch { acceptLoop() }
         scope.launch { outboxLoop(context) }
@@ -735,6 +749,13 @@ object NodeRuntime {
                 identity,
                 emptySet(),
             )
+            val computer = linkedDevices().firstOrNull {
+                it.matches(session.peerDeviceId, session.peerPublicKey.encoded)
+            }
+            if (computer != null) {
+                serveComputer(computer, connection)
+                return@use
+            }
             val bytes = FrameCodec().read(connection.getInputStream())
             if (bytes.isNotEmpty() && bytes[0] == '{'.code.toByte()) {
                 val card = saveContactCard(String(bytes, Charsets.UTF_8))
@@ -839,7 +860,7 @@ object NodeRuntime {
                     item.envelope
                 }
                 runCatching {
-                    P2PConnection(tor).connect(contact.descriptor, identity).use { connection ->
+                    P2PConnection(tor.socksPort).connect(contact.descriptor, identity).use { connection ->
                         connection.send(bytes)
                         val acknowledgement = String(connection.receive())
                         if (acknowledgement == "OK") database.outboxDao().updateState(item.id, "DELIVERED")
@@ -923,7 +944,10 @@ object NodeRuntime {
     }
 
     private fun notifyIncoming(peerDeviceId: String, contentType: ContentType, text: String, declaredTimestamp: Long) {
-        if (appInForeground && selectedContactId == peerDeviceId) return
+        if (appInForeground && selectedContactId == peerDeviceId) {
+            scope.launch { linkHub.incoming(peerDeviceId, synchronized(contacts) { contacts[peerDeviceId]?.profile } ?: "", text) }
+            return
+        }
         val sender = synchronized(contacts) { contacts[peerDeviceId]?.profile } ?: "Nuovo contatto"
         val preview = when (contentType) {
             ContentType.IMAGE -> "📷 Foto"
@@ -935,6 +959,166 @@ object NodeRuntime {
         val time = declaredTimestamp.takeIf { it in (now - 7 * 86_400_000L)..(now + 60_000L) } ?: now
         runCatching { MessageNotifier.showIncoming(appContext, peerDeviceId, sender, preview, time, null) }
             .onFailure { reportError("notify", it) }
+        scope.launch { linkHub.incoming(peerDeviceId, sender, preview) }
+    }
+
+    // ---- Computer collegati (chatBox desktop) ----
+
+    private fun linkedFile() = File(appContext.filesDir, "linked_devices.json")
+
+    @Synchronized
+    private fun linkedDevices(): List<LinkedDevice> =
+        linkedFile().takeIf { it.exists() }?.let { LinkedDevice.listFromJson(it.readText()) }.orEmpty()
+
+    @Synchronized
+    private fun saveLinkedDevices(devices: List<LinkedDevice>) {
+        linkedFile().writeText(LinkedDevice.listToJson(devices))
+    }
+
+    private fun publishLinkedComputers(message: String? = null) {
+        val connected = linkHub.connectedDeviceIds
+        val computers = linkedDevices().map {
+            LinkedComputer(it.deviceId, it.name, it.linkedAt, it.deviceId in connected)
+        }
+        mutableState.value = mutableState.value.copy(
+            linkedComputers = computers,
+            linkMessage = message ?: mutableState.value.linkMessage,
+        )
+    }
+
+    /** Abbina un computer leggendo il QR che mostra chatBox desktop. */
+    fun linkComputer(code: String): Boolean {
+        val offer = LinkCodes.decode(code)
+        if (offer == null) {
+            publishLinkedComputers("Codice del computer non valido")
+            return false
+        }
+        if (!mutableState.value.ready) {
+            publishLinkedComputers("Attendi che il nodo sia attivo, poi riprova")
+            return false
+        }
+        publishLinkedComputers("Collegamento a ${offer.computerName}… (codice ${offer.verificationCode})")
+        scope.launch {
+            val device = LinkedDevice(
+                offer.descriptor.deviceId,
+                offer.descriptor.publicKey.encoded,
+                offer.computerName,
+                System.currentTimeMillis(),
+            )
+            saveLinkedDevices(linkedDevices().filterNot { it.deviceId == device.deviceId } + device)
+            runCatching {
+                P2PConnection(tor.socksPort).connect(offer.descriptor, identity).use { connection ->
+                    LinkPairing.pair(
+                        LinkChannel(connection.inputStream, connection.outputStream),
+                        offer,
+                        ownDescriptor,
+                        mutableState.value.profile,
+                    )
+                }
+            }.onSuccess { name ->
+                saveLinkedDevices(linkedDevices().map { if (it.deviceId == device.deviceId) it.copy(name = name) else it })
+                publishLinkedComputers("$name collegato")
+            }.onFailure { error ->
+                saveLinkedDevices(linkedDevices().filterNot { it.deviceId == device.deviceId })
+                reportError("link", error)
+                publishLinkedComputers("Collegamento non riuscito: ${error.message ?: "computer non raggiungibile"}")
+            }
+        }
+        return true
+    }
+
+    fun unlinkComputer(deviceId: String) {
+        saveLinkedDevices(linkedDevices().filterNot { it.deviceId == deviceId })
+        linkHub.disconnect(deviceId)
+        publishLinkedComputers("Computer scollegato")
+    }
+
+    fun clearLinkMessage() {
+        mutableState.value = mutableState.value.copy(linkMessage = "")
+    }
+
+    private fun serveComputer(device: LinkedDevice, socket: Socket) {
+        socket.soTimeout = 180_000
+        val session = LinkServerSession(
+            device,
+            LinkChannel(socket.getInputStream(), socket.getOutputStream()),
+            linkHost,
+            socket,
+        )
+        Log.i("MyChatNode", "Computer collegato connesso: ${device.name}")
+        try {
+            scope.launch {
+                delay(300)
+                publishLinkedComputers()
+            }
+            linkHub.serve(session)
+        } catch (error: Exception) {
+            Log.i("MyChatNode", "Computer disconnesso: ${error.message}")
+        } finally {
+            publishLinkedComputers()
+        }
+    }
+
+    private val linkHost = object : LinkHost {
+        override fun linkState(): org.json.JSONObject {
+            val current = mutableState.value
+            return org.json.JSONObject()
+                .put("profile", current.profile)
+                .put("phone", current.phone)
+                .put("ready", current.ready)
+                .put("avatar", current.avatar?.let { java.util.Base64.getEncoder().encodeToString(it) } ?: "")
+                .put("threads", org.json.JSONArray().apply {
+                    current.threads.forEach {
+                        put(
+                            org.json.JSONObject().put("id", it.deviceId).put("name", it.profile)
+                                .put("lastText", it.lastText).put("lastTime", it.lastTime).put("pending", it.pending),
+                        )
+                    }
+                })
+        }
+
+        override fun linkMessages(contactId: String): org.json.JSONObject = kotlinx.coroutines.runBlocking {
+            val conversationId = privateConversationId(identity.deviceId, contactId)
+            val pendingIds = database.outboxDao().allPending().map { it.messageId }.toSet()
+            val contactName = synchronized(contacts) { contacts[contactId]?.profile } ?: contactId
+            val messages = database.messageDao().forConversation(conversationId)
+                .sortedBy { it.declaredTimestamp }
+                .takeLast(400)
+            org.json.JSONObject().put("contactId", contactId).put("messages", org.json.JSONArray().apply {
+                messages.forEach {
+                    val mine = it.senderDeviceId == identity.deviceId
+                    put(
+                        org.json.JSONObject().put("id", it.messageId).put("mine", mine)
+                            .put("sender", if (mine) mutableState.value.profile else contactName)
+                            .put("text", it.body.orEmpty()).put("type", it.contentType)
+                            .put("time", it.declaredTimestamp)
+                            .put("pending", mine && it.messageId in pendingIds),
+                    )
+                }
+            })
+        }
+
+        override fun linkSend(contactId: String, text: String) = sendTo(contactId, text)
+
+        override fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) {
+            if (synchronized(contacts) { !contacts.containsKey(contactId) }) return
+            scope.launch {
+                runCatching { sendMediaNow(PickedMedia(bytes, mimeType, fileName), contactId) }
+                    .onFailure { reportError("link-file", it) }
+            }
+        }
+
+        override fun linkMedia(messageId: String): LinkMedia? = kotlinx.coroutines.runBlocking {
+            val attachment = database.attachmentDao().forMessage(messageId).firstOrNull() ?: return@runBlocking null
+            val bytes = mediaVault.read(attachment.encryptedPath) ?: return@runBlocking null
+            val name = database.messageDao().find(attachment.conversationId, messageId)?.body
+                ?.takeIf { it.isNotBlank() } ?: "allegato-$messageId"
+            LinkMedia(name, mimeForFileName(name), bytes)
+        }
+
+        override fun linkRead(contactId: String) {
+            if (::appContext.isInitialized) MessageNotifier.clear(appContext, contactId)
+        }
     }
 
     private fun reportError(stage: String, error: Throwable) {
@@ -974,5 +1158,6 @@ object NodeRuntime {
             selectedContactId = selected,
         )
         publishThreads()
+        if (linkHub.connectedDeviceIds.isNotEmpty()) scope.launch { linkHub.refreshAll() }
     }
 }

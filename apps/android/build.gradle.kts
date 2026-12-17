@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.domenicogaudioso.mychat"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 12
-        versionName = "0.3.0"
+        versionCode = 13
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -49,6 +49,7 @@ android {
 
 dependencies {
     implementation(project(":core:p2p"))
+    implementation(project(":core:transport"))
     implementation(project(":core:protocol"))
     implementation(project(":core:crypto"))
     implementation(project(":core:storage"))

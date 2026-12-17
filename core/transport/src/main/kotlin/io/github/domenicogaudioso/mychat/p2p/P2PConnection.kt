@@ -1,6 +1,5 @@
 package io.github.domenicogaudioso.mychat.p2p
 
-import io.github.domenicogaudioso.mychat.p2p.tor.TorStatus
 import java.io.Closeable
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -27,16 +26,20 @@ class SecurePeerConnection internal constructor(
 
     fun receive(): ByteArray = codec.read(socket.getInputStream())
 
+    val inputStream get() = socket.getInputStream()!!
+    val outputStream get() = socket.getOutputStream()!!
+
     override fun close() = socket.close()
 }
 
-class P2PConnection(private val tor: TorStatus) {
+/** Connessione in uscita verso un servizio onion, attraverso il proxy SOCKS di Tor. */
+class P2PConnection(private val socksPort: Int) {
     fun connect(descriptor: SignedDescriptor, identity: TransportIdentity): SecurePeerConnection {
         val signature = TransportCrypto.signature()
         signature.initVerify(descriptor.publicKey)
         signature.update("${descriptor.onionAddress}\n${descriptor.deviceId}\n${descriptor.publishedAt}".toByteArray())
         if (!signature.verify(descriptor.signature)) throw PeerAuthenticationException("Invalid onion descriptor")
-        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", tor.socksPort))
+        val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", socksPort))
         val socket = Socket(proxy)
         socket.soTimeout = 180_000
         socket.connect(InetSocketAddress.createUnresolved(descriptor.onionAddress, descriptor.virtualPort), 60_000)

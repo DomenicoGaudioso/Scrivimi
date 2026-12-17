@@ -21,7 +21,7 @@ android {
 dependencies {
     implementation(libs.tor.android)
     implementation(libs.androidx.core)
-    implementation(libs.eddsa)
+    api(project(":core:transport"))
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
