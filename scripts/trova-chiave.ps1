@@ -2,7 +2,7 @@
 # Uso:  powershell -ExecutionPolicy Bypass -File .\scripts\trova-chiave.ps1
 #       powershell -ExecutionPolicy Bypass -File .\scripts\trova-chiave.ps1 -Prova "D:\percorso\debug.keystore"
 #         (-Prova manda quella chiave a GitHub, che la verifica e, se e' giusta, pubblica l'APK)
-param([string]$Prova)
+param([string]$Prova, [string]$Tag = "v0.4.1")
 $ErrorActionPreference = "Continue"
 $expected = "3707f1916f81d004651f4ea5f967c68178535ab27ce77c0eee500d1dc87a75ce"
 $repo = "DomenicoGaudioso/Scrivimi"
@@ -10,7 +10,13 @@ $repo = "DomenicoGaudioso/Scrivimi"
 if ($Prova) {
     if (-not (Test-Path $Prova)) { throw "File non trovato: $Prova" }
     [Convert]::ToBase64String([IO.File]::ReadAllBytes($Prova)) | gh secret set ANDROID_DEBUG_KEYSTORE -R $repo
-    gh workflow run android-release.yml -R $repo -f tag=v0.4.0
+    gh release view $Tag -R $repo *> $null
+    if ($LASTEXITCODE -eq 0) {
+        gh workflow run android-release.yml -R $repo -f tag=$Tag
+    } else {
+        $notes = Join-Path (Split-Path $PSScriptRoot -Parent) "docs\releases\$Tag.md"
+        gh release create $Tag -R $repo --target main --title "chatBox $($Tag.TrimStart('v'))" --notes-file $notes --prerelease
+    }
     Write-Host "Chiave inviata: tra circa 10 minuti GitHub dice se e' quella giusta (e in quel caso pubblica l'APK)." -ForegroundColor Green
     return
 }

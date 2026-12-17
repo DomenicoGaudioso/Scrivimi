@@ -25,6 +25,10 @@ Il nodo P2P vive in un servizio in primo piano, non nell'interfaccia: i messaggi
 - Non arriva notifica per la chat che si sta leggendo.
 - Su alcuni telefoni (Xiaomi, Huawei, Oppo, Samsung) può servire anche abilitare l'avvio automatico / "senza restrizioni" nelle impostazioni batteria dell'app.
 
+## Aggiornamenti
+
+Dalla versione 0.4.1 chatBox controlla da solo, all'apertura, se su GitHub c'è una versione nuova. In quel caso compare l'avviso "È disponibile chatBox …" in cima alla lista chat; il pulsante con la freccia permette anche di controllare a mano. "Aggiorna ora" scarica l'APK, verifica che sia firmato con la stessa chiave dell'app installata e apre l'installer di Android: chat e contatti restano. La prima volta Android chiede di consentire a chatBox l'installazione di app.
+
 ## chatBox sul computer (Windows, macOS, Linux)
 
 Come Telegram Desktop: si collega al telefono con un QR e mostra le stesse chat.
@@ -74,7 +78,7 @@ Sfondo cosmico: NASA/ESA, Hubble Space Telescope, Arches Cluster. Icona: scatola
 
 ## Stato
 
-Release pubblica corrente: 0.4.0 (Android) e 1.0.0 (desktop). La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
+Release pubblica corrente: 0.4.1 (Android) e 1.0.0 (desktop). La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
 
 ## Moduli
 

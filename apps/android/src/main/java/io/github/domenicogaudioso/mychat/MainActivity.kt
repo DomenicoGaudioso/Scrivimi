@@ -22,6 +22,7 @@ import io.github.domenicogaudioso.mychat.chat.NodeChatScreen
 import io.github.domenicogaudioso.mychat.chat.NodeRuntime
 import io.github.domenicogaudioso.mychat.service.MessageNotifier
 import io.github.domenicogaudioso.mychat.service.MyChatNetworkService
+import io.github.domenicogaudioso.mychat.update.AppUpdater
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission =
@@ -45,6 +46,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         NodeRuntime.appInForeground = true
+        AppUpdater.checkInBackground(this)
     }
 
     override fun onStop() {

@@ -18,6 +18,8 @@ import io.github.domenicogaudioso.mychat.chat.NodeUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import io.github.domenicogaudioso.mychat.update.ReleaseInfo
+import io.github.domenicogaudioso.mychat.update.UpdateUiState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -220,5 +222,32 @@ class NodeChatKeyboardRobolectricTest {
         assertTrue(linkRequested)
         compose.onNodeWithText("Scollega").performClick()
         assertEquals("pc-1", unlinked)
+    }
+
+    @Test
+    fun updateBannerOpensDialogAndStartsInstall() {
+        var installRequested = false
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(profile = "Io", ready = true, threads = threads),
+                    onSend = {},
+                    update = UpdateUiState(
+                        currentVersion = "0.4.0",
+                        available = ReleaseInfo("0.4.1", "https://e/apk", 50L * 1024 * 1024, "Notifiche migliori", "https://e/page"),
+                    ),
+                    onInstallUpdate = { installRequested = true },
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithText("È disponibile chatBox 0.4.1").assertIsDisplayed()
+        compose.onNodeWithTag("update_banner").performClick()
+        compose.onNodeWithText("Nuova versione 0.4.1").assertIsDisplayed()
+        compose.onNodeWithText("Versione installata: 0.4.0").assertIsDisplayed()
+        compose.onNodeWithText("Download: 50 MB").assertIsDisplayed()
+        compose.onNodeWithTag("install_update_button").performClick()
+        assertTrue(installRequested)
     }
 }

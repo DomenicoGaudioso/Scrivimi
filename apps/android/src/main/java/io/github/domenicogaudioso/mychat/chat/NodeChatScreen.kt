@@ -51,6 +51,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -95,6 +97,8 @@ import androidx.core.content.FileProvider
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.domenicogaudioso.mychat.R
+import io.github.domenicogaudioso.mychat.update.AppUpdater
+import io.github.domenicogaudioso.mychat.update.UpdateUiState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,6 +136,7 @@ private fun formatTime(millis: Long): String {
 @Composable
 fun NodeChatScreen() {
     val state by NodeRuntime.state.collectAsState()
+    val update by AppUpdater.state.collectAsState()
     val context = LocalContext.current
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(NodeRuntime::updateAvatar)
@@ -238,6 +243,11 @@ fun NodeChatScreen() {
         },
         onUnlinkComputer = NodeRuntime::unlinkComputer,
         onClearLinkMessage = NodeRuntime::clearLinkMessage,
+        update = update,
+        onCheckUpdate = { AppUpdater.check(context) },
+        onInstallUpdate = { AppUpdater.downloadAndInstall(context) },
+        onOpenUpdatePage = { url -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) },
+        onClearUpdateMessage = AppUpdater::clearMessage,
     )
 }
 
@@ -265,9 +275,15 @@ internal fun NodeChatContent(
     onLinkComputer: () -> Unit = {},
     onUnlinkComputer: (String) -> Unit = {},
     onClearLinkMessage: () -> Unit = {},
+    update: UpdateUiState = UpdateUiState(),
+    onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
+    onOpenUpdatePage: (String) -> Unit = {},
+    onClearUpdateMessage: () -> Unit = {},
     backgroundAnimated: Boolean = true,
 ) {
     var showComputers by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
@@ -340,6 +356,12 @@ internal fun NodeChatContent(
                     onOpenThread = onSelectContact,
                     onNewContact = { showNewContact = true },
                     onComputers = { onClearLinkMessage(); showComputers = true },
+                    updateAvailable = update.available?.version,
+                    onUpdate = {
+                        onClearUpdateMessage()
+                        showUpdate = true
+                        if (update.available == null) onCheckUpdate()
+                    },
                     onSyncContacts = onSyncContacts,
                     onInvite = onInvite,
                     onPickPhoto = onPickPhoto,
@@ -381,6 +403,15 @@ internal fun NodeChatContent(
                     onDeleteMessage = { messageToDelete = it },
                 )
             }
+        }
+        if (showUpdate) {
+            UpdateDialog(
+                update = update,
+                onCheck = onCheckUpdate,
+                onInstall = onInstallUpdate,
+                onOpenPage = onOpenUpdatePage,
+                onDismiss = { showUpdate = false },
+            )
         }
         if (showComputers) {
             ComputersDialog(
@@ -686,6 +717,8 @@ private fun ChatListView(
     onInvite: (AddressBookContact) -> Unit,
     onPickPhoto: () -> Unit,
     onComputers: () -> Unit = {},
+    updateAvailable: String? = null,
+    onUpdate: () -> Unit = {},
 ) {
     val visibleThreads = filterThreads(state.threads, query)
     val bookEntries = state.addressBook.filter {
@@ -713,6 +746,13 @@ private fun ChatListView(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+                IconButton(onClick = onUpdate, modifier = Modifier.testTag("update_button")) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_update),
+                        contentDescription = if (updateAvailable != null) "Aggiornamento disponibile" else "Aggiornamenti",
+                        tint = if (updateAvailable != null) Accent else SecondaryText,
+                    )
+                }
                 IconButton(onClick = onComputers, modifier = Modifier.testTag("computers_button")) {
                     Icon(
                         painter = painterResource(R.drawable.ic_desktop),
@@ -725,6 +765,28 @@ private fun ChatListView(
                     profile = state.profile,
                     onClick = onPickPhoto,
                 )
+            }
+            if (updateAvailable != null) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Accent.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onUpdate)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("update_banner"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(painter = painterResource(R.drawable.ic_update), contentDescription = null, tint = Accent)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "È disponibile chatBox $updateAvailable",
+                        color = PrimaryText,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text("Aggiorna", color = Accent, fontWeight = FontWeight.SemiBold)
+                }
             }
             Spacer(Modifier.height(14.dp))
             TextField(
@@ -1546,6 +1608,82 @@ private fun ComputersDialog(
                     modifier = Modifier.fillMaxWidth().testTag("link_computer_button"),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
                 ) { Text("Collega un computer") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi", color = Accent) } },
+        containerColor = Panel,
+        titleContentColor = PrimaryText,
+        textContentColor = PrimaryText,
+    )
+}
+
+@Composable
+private fun UpdateDialog(
+    update: UpdateUiState,
+    onCheck: () -> Unit,
+    onInstall: () -> Unit,
+    onOpenPage: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val release = update.available
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (release != null) "Nuova versione ${release.version}" else "Aggiornamenti") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (update.currentVersion.isNotBlank()) {
+                    Text("Versione installata: ${update.currentVersion}", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                }
+                when {
+                    update.checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Accent, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Controllo in corso…", color = PrimaryText)
+                    }
+                    release != null -> {
+                        val notes = release.notes.lineSequence()
+                            .map { it.trim().removePrefix("- ").removePrefix("### ").removePrefix("## ") }
+                            .filter { it.isNotBlank() && !it.startsWith("|") }
+                            .take(8)
+                            .joinToString("\n")
+                        if (notes.isNotBlank()) {
+                            Text(notes, color = PrimaryText, style = MaterialTheme.typography.bodySmall)
+                        }
+                        val sizeMb = release.apkSize / (1024 * 1024)
+                        if (sizeMb > 0) Text("Download: $sizeMb MB", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                    }
+                    update.upToDate -> Text("Hai già l'ultima versione.", color = PrimaryText)
+                }
+                update.progress?.let { progress ->
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().testTag("update_progress"),
+                        color = Accent,
+                        trackColor = PanelLight,
+                    )
+                    Text("Download ${(progress * 100).toInt()}%", color = SecondaryText, style = MaterialTheme.typography.bodySmall)
+                }
+                if (update.message.isNotBlank()) {
+                    Text(update.message, color = Accent, style = MaterialTheme.typography.bodyMedium)
+                }
+                if (release != null) {
+                    Button(
+                        onClick = onInstall,
+                        enabled = update.progress == null,
+                        modifier = Modifier.fillMaxWidth().testTag("install_update_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = ScreenBackground),
+                    ) { Text("Aggiorna ora") }
+                    TextButton(onClick = { onOpenPage(release.pageUrl) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Apri la pagina della versione", color = SecondaryText)
+                    }
+                } else if (!update.checking) {
+                    Button(
+                        onClick = onCheck,
+                        modifier = Modifier.fillMaxWidth().testTag("check_update_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = PanelLight, contentColor = PrimaryText),
+                    ) { Text("Controlla di nuovo") }
+                }
             }
         },
         confirmButton = {},
