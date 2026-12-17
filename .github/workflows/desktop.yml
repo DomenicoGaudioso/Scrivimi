@@ -3,7 +3,7 @@ name: Desktop
 # Installer di chatBox desktop per Windows, macOS e Linux, con il Tor ufficiale incluso.
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     tags: ["v*"]
   pull_request:
     paths:
