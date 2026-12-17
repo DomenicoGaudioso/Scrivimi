@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- icona di notifica: sagoma bianca -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="62" android:viewportHeight="62">
+    <group android:translateX="-23" android:translateY="-25">
+    <group android:pivotX="54" android:pivotY="55" android:scaleX="0.9" android:scaleY="0.9">
+        <path android:pathData="M43,27H65A17,17 0 0 1 82,44V56A17,17 0 0 1 65,73H46L33,83L35.5,70A17,17 0 0 1 26,56V44A17,17 0 0 1 43,27ZM54,33.6L70.24,41.72L70.24,59.12L54,67.24L37.76,59.12L37.76,41.72Z" android:fillColor="#FFFFFFFF" android:fillType="evenOdd" />
+        <path android:pathData="M54,36L68,43L54,50L40,43Z" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M54,50L68,43L68,58L54,65Z" android:fillColor="#CCFFFFFF" />
+        <path android:pathData="M40,43L54,50L54,65L40,58Z" android:fillColor="#80FFFFFF" />
+    </group>
+    </group>
+</vector>

@@ -166,7 +166,7 @@ fun NodeChatScreen() {
         val text = buildString {
             append("Ciao")
             if (!name.isNullOrBlank()) append(" ").append(name)
-            append(", ti invito su Scrivimi, la chat privata che non usa server.\nInstalla l'app: ")
+            append(", ti invito su chatBox, la chat privata che non usa server.\nInstalla l'app: ")
             append(InviteLink.APK)
             append("\nPoi apri questo link per collegarci:\n")
             append(link)
@@ -177,7 +177,7 @@ fun NodeChatScreen() {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, text)
                 },
-                "Invita su Scrivimi",
+                "Invita su chatBox",
             ),
         )
     }
@@ -201,7 +201,7 @@ fun NodeChatScreen() {
             qrScanner.launch(
                 ScanOptions()
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("Inquadra il QR di un contatto Scrivimi")
+                    .setPrompt("Inquadra il QR di un contatto chatBox")
                     .setBeepEnabled(false)
                     .setOrientationLocked(true),
             )
@@ -537,14 +537,14 @@ internal fun NodeChatContent(
                             Surface(color = Color.White, shape = RoundedCornerShape(12.dp)) {
                                 Image(
                                     bitmap = inviteQr,
-                                    contentDescription = "QR code invito Scrivimi",
+                                    contentDescription = "QR code invito chatBox",
                                     modifier = Modifier
                                         .padding(10.dp)
                                         .size(280.dp),
                                 )
                             }
                             Text(
-                                "L'altra persona apre Scrivimi, tocca Nuovo contatto e Scansiona QR.",
+                                "L'altra persona apre chatBox, tocca Nuovo contatto e Scansiona QR.",
                                 color = SecondaryText,
                                 style = MaterialTheme.typography.bodySmall,
                                 textAlign = TextAlign.Center,
@@ -565,7 +565,7 @@ internal fun NodeChatContent(
                 dismissButton = {
                     Button(onClick = {
                         context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText("Invito Scrivimi", inviteLink))
+                            ?.setPrimaryClip(ClipData.newPlainText("Invito chatBox", inviteLink))
                     }) { Text("Copia link") }
                 },
                 containerColor = Panel,
@@ -579,7 +579,7 @@ internal fun NodeChatContent(
                 title = { Text("Aggiungi contatto") },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Incolla il link o il codice ricevuto da Scrivimi:")
+                        Text("Incolla il link o il codice ricevuto da chatBox:")
                         OutlinedTextField(
                             value = importCode,
                             onValueChange = { importCode = it },
@@ -671,7 +671,7 @@ private fun ChatListView(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
                     painter = painterResource(R.drawable.ic_mychat_mark),
-                    contentDescription = "Scrivimi",
+                    contentDescription = "chatBox",
                     modifier = Modifier.size(42.dp),
                 )
                 Spacer(Modifier.width(12.dp))
@@ -795,7 +795,7 @@ private fun ChatListView(
                 if (bookEntries.isNotEmpty()) {
                     item {
                         Text(
-                            "Rubrica · ${state.addressBook.count { it.hasMyChat }} su Scrivimi",
+                            "Rubrica · ${state.addressBook.count { it.hasMyChat }} su chatBox",
                             color = SecondaryText,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
@@ -897,7 +897,7 @@ private fun AddressBookRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(entry.name, color = PrimaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (entry.hasMyChat) "Su Scrivimi" else entry.phone,
+                if (entry.hasMyChat) "Su chatBox" else entry.phone,
                 color = if (entry.hasMyChat) Accent else SecondaryText,
                 style = MaterialTheme.typography.bodySmall,
             )

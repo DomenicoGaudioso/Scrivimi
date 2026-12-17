@@ -1,8 +1,10 @@
-# Scrivimi
+# chatBox
 
-[Scarica Scrivimi per Android](https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk)
+<img src="assets/branding/mychat-logo-512.png" width="96" alt="Logo chatBox">
 
-Scrivimi è un progetto di messaggistica Android privata, con archivio locale cifrato e consegna peer-to-peer. Il servizio di identità gestisce account e chiavi pubbliche senza ospitare messaggi, allegati, immagini di profilo o cronologie.
+[Scarica chatBox per Android](https://github.com/DomenicoGaudioso/Scrivimi/releases/latest/download/Scrivimi.apk)
+
+chatBox (già Scrivimi), ispirata a civilBox, è un progetto di messaggistica Android privata, con archivio locale cifrato e consegna peer-to-peer. Il servizio di identità gestisce account e chiavi pubbliche senza ospitare messaggi, allegati, immagini di profilo o cronologie.
 
 ## Come si usa
 
@@ -14,6 +16,15 @@ Scrivimi è un progetto di messaggistica Android privata, con archivio locale ci
 
 Non esiste una directory pubblica dei numeri registrati: si aggiunge chi ti invita o chi inviti tu. I messaggi restano sui telefoni e solo l'utente può cancellarli.
 
+## Notifiche ad app chiusa
+
+Il nodo P2P vive in un servizio in primo piano, non nell'interfaccia: i messaggi arrivano anche con l'app chiusa, dopo il riavvio del telefono e dopo un aggiornamento.
+
+- Al primo avvio l'app chiede il permesso per le notifiche (Android 13+) e di escluderla dall'ottimizzazione batteria: senza esenzione, Doze sospende la rete e i messaggi non arrivano.
+- Ogni chat ha la sua notifica in stile conversazione, con **Rispondi** direttamente dalla notifica e **Segna come letto**; più chat vengono raggruppate.
+- Non arriva notifica per la chat che si sta leggendo.
+- Su alcuni telefoni (Xiaomi, Huawei, Oppo, Samsung) può servire anche abilitare l'avvio automatico / "senza restrizioni" nelle impostazioni batteria dell'app.
+
 ## Conservazione dei messaggi
 
 Messaggi, allegati e automazioni restano esclusivamente nella memoria privata dell'app, con database SQLCipher e file media cifrati con Android Keystore. Non esistono scadenze automatiche né cancellazione remota. Una pressione prolungata su un messaggio consente all'utente di eliminarlo dal proprio telefono insieme ai media collegati. API e MCP non espongono alcun comando di cancellazione.
@@ -24,11 +35,11 @@ Il controllo da IA e API locali è descritto in [docs/MCP.md](docs/MCP.md). Il s
 
 ## Crediti
 
-Sfondo cosmico: NASA/ESA, Hubble Space Telescope, Arches Cluster.
+Sfondo cosmico: NASA/ESA, Hubble Space Telescope, Arches Cluster. Icona: scatola di civilBox dentro un fumetto di chat.
 
 ## Stato
 
-Release pubblica corrente: 0.2.0. La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
+Release pubblica corrente: 0.3.0. La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
 
 ## Moduli
 

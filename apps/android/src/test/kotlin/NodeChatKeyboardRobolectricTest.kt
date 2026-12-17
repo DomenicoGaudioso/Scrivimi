@@ -149,7 +149,7 @@ class NodeChatKeyboardRobolectricTest {
 
         compose.onNodeWithTag("new_contact_button").performClick()
         compose.onNodeWithText("Mostra il mio QR").performClick()
-        compose.onNodeWithContentDescription("QR code invito Scrivimi").assertIsDisplayed()
+        compose.onNodeWithContentDescription("QR code invito chatBox").assertIsDisplayed()
         compose.onNodeWithText("Condividi link").assertIsDisplayed()
     }
 

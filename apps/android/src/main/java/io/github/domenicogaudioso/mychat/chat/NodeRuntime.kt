@@ -28,12 +28,14 @@ import io.github.domenicogaudioso.mychat.storage.entity.AttachmentEntity
 import io.github.domenicogaudioso.mychat.storage.entity.ConversationEntity
 import io.github.domenicogaudioso.mychat.storage.entity.MessageEntity
 import io.github.domenicogaudioso.mychat.storage.entity.OutboxEntity
+import io.github.domenicogaudioso.mychat.service.MessageNotifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -89,6 +91,14 @@ object NodeRuntime {
     val state: StateFlow<NodeUiState> = mutableState
 
     private var started = false
+
+    /** true mentre l'interfaccia è visibile: serve a non notificare la chat che si sta leggendo. */
+    @Volatile
+    var appInForeground = false
+        set(value) {
+            field = value
+            if (value) selectedContactId?.let { id -> if (::appContext.isInitialized) MessageNotifier.clear(appContext, id) }
+        }
     private lateinit var appContext: Context
     private lateinit var photoStore: ProfilePhotoStore
     private lateinit var mediaVault: MediaVault
@@ -358,6 +368,17 @@ object NodeRuntime {
         scope.launch { sendNow(text.trim(), contactId) }
     }
 
+    /** Invia un testo a un contatto preciso (es. risposta rapida dalla notifica), attendendo il nodo pronto. */
+    fun sendTo(deviceId: String, text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            state.first { it.ready }
+            if (synchronized(contacts) { !contacts.containsKey(deviceId) }) return@launch
+            runCatching { sendNow(clean, deviceId) }.onFailure { reportError("quick-reply", it) }
+        }
+    }
+
     fun sendMedia(uri: android.net.Uri) {
         val contactId = selectedContactId ?: return
         scope.launch {
@@ -493,6 +514,7 @@ object NodeRuntime {
     fun selectContact(deviceId: String) {
         if (synchronized(contacts) { !contacts.containsKey(deviceId) }) return
         selectedContactId = deviceId
+        if (::appContext.isInitialized) MessageNotifier.clear(appContext, deviceId)
         scope.launch { refreshMessages() }
     }
 
@@ -770,6 +792,7 @@ object NodeRuntime {
             }
             val duplicate = database.messageDao().find(conversationId, validated.id) != null
             if (!duplicate) {
+                notifyIncoming(session.peerDeviceId, contentType, text, validated.envelope.declaredTimestamp)
                 runCatching {
                     database.messageDao().insert(
                         MessageEntity(
@@ -897,6 +920,21 @@ object NodeRuntime {
             runCatching { sendNow(rule.reply, senderDeviceId) }
                 .onFailure { reportError("bot-reply", it) }
         }
+    }
+
+    private fun notifyIncoming(peerDeviceId: String, contentType: ContentType, text: String, declaredTimestamp: Long) {
+        if (appInForeground && selectedContactId == peerDeviceId) return
+        val sender = synchronized(contacts) { contacts[peerDeviceId]?.profile } ?: "Nuovo contatto"
+        val preview = when (contentType) {
+            ContentType.IMAGE -> "📷 Foto"
+            ContentType.VIDEO -> "🎬 Video"
+            ContentType.DOCUMENT -> "📄 $text"
+            else -> text
+        }
+        val now = System.currentTimeMillis()
+        val time = declaredTimestamp.takeIf { it in (now - 7 * 86_400_000L)..(now + 60_000L) } ?: now
+        runCatching { MessageNotifier.showIncoming(appContext, peerDeviceId, sender, preview, time, null) }
+            .onFailure { reportError("notify", it) }
     }
 
     private fun reportError(stage: String, error: Throwable) {
