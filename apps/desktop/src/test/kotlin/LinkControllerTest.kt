@@ -96,10 +96,13 @@ private class FakePhone : LinkHost, AutoCloseable {
         "messages",
         JSONArray()
             .put(JSONObject().put("id", "m1").put("mine", false).put("sender", "Anna").put("text", "Ciao!").put("type", "TEXT").put("time", 1L))
-            .put(JSONObject().put("id", "m2").put("mine", true).put("sender", "Domenico").put("text", lastText).put("type", "TEXT").put("time", 2L)),
+            .put(
+                JSONObject().put("id", "m2").put("mine", true).put("sender", "Domenico").put("text", lastText).put("type", "TEXT").put("time", 2L)
+                    .put("replyTo", JSONObject().put("id", "m1").put("sender", "Anna").put("text", "Ciao!").put("mine", false)),
+            ),
     )
 
-    override fun linkSend(contactId: String, text: String) {
+    override fun linkSend(contactId: String, text: String, replyToId: String?) {
         sent += "$contactId:$text"
         lastText = text
         hub.refreshAll()
@@ -152,6 +155,7 @@ class LinkControllerTest {
 
         controller.openChat("anna")
         waitFor("messaggi della chat") { it.messages.size == 2 }
+        assertEquals(Quote("m1", "Anna", "Ciao!", false), controller.state.value.messages.last().replyTo)
 
         controller.send("Arrivo alle 9")
         waitFor("messaggio inviato e risincronizzato") { state ->

@@ -29,6 +29,7 @@ import io.github.domenicogaudioso.mychat.protocol.proto.ContentType
 import io.github.domenicogaudioso.mychat.protocol.proto.ContactRequestContent
 import io.github.domenicogaudioso.mychat.protocol.proto.Envelope
 import io.github.domenicogaudioso.mychat.protocol.proto.MediaContent
+import io.github.domenicogaudioso.mychat.protocol.proto.ReplyReference
 import io.github.domenicogaudioso.mychat.protocol.proto.TextContent
 import io.github.domenicogaudioso.mychat.storage.DatabaseKeyProvider
 import io.github.domenicogaudioso.mychat.storage.MyChatDatabase
@@ -64,7 +65,20 @@ data class NodeMessage(
     val time: Long = 0L,
     /** true finché un mio messaggio non è stato consegnato. */
     val pending: Boolean = false,
+    /** Messaggio citato, se questo è una risposta. */
+    val replyTo: QuotedMessage? = null,
 )
+
+/** Il messaggio a cui si risponde, mostrato sopra la risposta. */
+data class QuotedMessage(val id: String, val sender: String, val text: String, val mine: Boolean)
+
+/** Testo breve per citare un messaggio: le foto e i file diventano un'etichetta. */
+internal fun quotePreview(contentType: String, body: String?): String = when (contentType) {
+    "IMAGE" -> "📷 Foto"
+    "VIDEO" -> "🎬 Video"
+    "DOCUMENT" -> "📄 ${body.orEmpty()}"
+    else -> body.orEmpty().replace('\n', ' ').take(160)
+}
 data class NodeContact(val deviceId: String, val profile: String)
 data class LinkedComputer(val deviceId: String, val name: String, val linkedAt: Long, val connected: Boolean)
 data class NodeThread(
@@ -379,20 +393,20 @@ object NodeRuntime {
         }
     }
 
-    fun send(text: String) {
+    fun send(text: String, replyToId: String? = null) {
         val contactId = selectedContactId
         if (text.isBlank() || !mutableState.value.ready || contactId == null) return
-        scope.launch { sendNow(text.trim(), contactId) }
+        scope.launch { sendNow(text.trim(), contactId, replyToId) }
     }
 
     /** Invia un testo a un contatto preciso (es. risposta rapida dalla notifica), attendendo il nodo pronto. */
-    fun sendTo(deviceId: String, text: String) {
+    fun sendTo(deviceId: String, text: String, replyToId: String? = null) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         scope.launch {
             state.first { it.ready }
             if (synchronized(contacts) { !contacts.containsKey(deviceId) }) return@launch
-            runCatching { sendNow(clean, deviceId) }.onFailure { reportError("quick-reply", it) }
+            runCatching { sendNow(clean, deviceId, replyToId) }.onFailure { reportError("quick-reply", it) }
         }
     }
 
@@ -662,7 +676,7 @@ object NodeRuntime {
         }
     }
 
-    private suspend fun sendNow(text: String, contactId: String) {
+    private suspend fun sendNow(text: String, contactId: String, replyToId: String? = null) {
         val contact = synchronized(contacts) { contacts[contactId] }
         if (contact == null) {
             mutableState.value = mutableState.value.copy(status = "Contatto non disponibile")
@@ -672,20 +686,23 @@ object NodeRuntime {
         val messageId = UUID.randomUUID().toString()
         val sequence = nextSequence++
         val timestamp = System.currentTimeMillis()
-        database.messageDao().insert(
-            MessageEntity(
-                conversationId = conversationId,
-                messageId = messageId,
-                senderDeviceId = identity.deviceId,
-                senderSequence = sequence,
-                lamport = sequence,
-                declaredTimestamp = timestamp,
-                contentType = "TEXT",
-                body = text,
-                ciphertext = byteArrayOf(),
-            ),
+        val quoted = replyToId?.let { database.messageDao().find(conversationId, it) }
+        val entity = MessageEntity(
+            conversationId = conversationId,
+            messageId = messageId,
+            senderDeviceId = identity.deviceId,
+            senderSequence = sequence,
+            lamport = sequence,
+            declaredTimestamp = timestamp,
+            contentType = "TEXT",
+            body = text,
+            ciphertext = byteArrayOf(),
+            replyToId = quoted?.messageId,
+            replyToSender = quoted?.senderDeviceId,
+            replyPreview = quoted?.let { quotePreview(it.contentType, it.body) },
         )
-        val plaintext = TextContent.newBuilder().setText(text).build().toByteArray()
+        database.messageDao().insert(entity)
+        val plaintext = textContent(entity)
         val remote = SignalProtocolAddress(contact.descriptor.deviceId, 1)
         if (!registration.store.containsSession(remote)) {
             contact.preKeyBundle?.let { sessions.processPreKeyBundle(remote, it) }
@@ -711,6 +728,23 @@ object NodeRuntime {
         mutableState.value = mutableState.value.copy(status = "Nodo attivo")
         refreshMessages()
     }
+
+    private fun textContent(message: MessageEntity): ByteArray =
+        TextContent.newBuilder()
+            .setText(message.body.orEmpty())
+            .apply {
+                val replyId = message.replyToId
+                if (replyId != null) {
+                    setReplyTo(
+                        ReplyReference.newBuilder()
+                            .setMessageId(replyId)
+                            .setSenderDeviceId(message.replyToSender.orEmpty())
+                            .setPreview(message.replyPreview.orEmpty()),
+                    )
+                }
+            }
+            .build()
+            .toByteArray()
 
     private fun envelope(
         conversationId: String,
@@ -795,8 +829,13 @@ object NodeRuntime {
             val plaintext = sessions.decrypt(remote, validated.envelope.ciphertext.toByteArray())
             val contentType = validated.contentType
             val text: String
+            var reply: ReplyReference? = null
             when (contentType) {
-                ContentType.TEXT -> text = TextContent.parseFrom(plaintext).text
+                ContentType.TEXT -> {
+                    val content = TextContent.parseFrom(plaintext)
+                    text = content.text
+                    if (content.hasReplyTo() && content.replyTo.messageId.isNotBlank()) reply = content.replyTo
+                }
                 ContentType.IMAGE, ContentType.VIDEO, ContentType.DOCUMENT -> {
                     val media = MediaContent.parseFrom(plaintext)
                     val attachment = mediaVault.store(validated.id, media.data.toByteArray())
@@ -830,6 +869,9 @@ object NodeRuntime {
                             contentType = contentType.name,
                             body = text,
                             ciphertext = validated.envelope.ciphertext.toByteArray(),
+                            replyToId = reply?.messageId,
+                            replyToSender = reply?.senderDeviceId?.takeIf { it.isNotBlank() },
+                            replyPreview = reply?.preview?.take(160),
                         ),
                     )
                 }.onFailure { reportError("insert", it) }
@@ -880,7 +922,7 @@ object NodeRuntime {
         val message = database.messageDao().find(item.conversationId, item.messageId) ?: return null
         val remote = SignalProtocolAddress(item.recipientDeviceId, 1)
         val payload = when (message.contentType) {
-            "TEXT" -> TextContent.newBuilder().setText(message.body.orEmpty()).build().toByteArray()
+            "TEXT" -> textContent(message)
             "IMAGE", "VIDEO", "DOCUMENT" -> {
                 val attachment = database.attachmentDao().forMessage(item.messageId).firstOrNull() ?: return null
                 val bytes = mediaVault.read(attachment.encryptedPath) ?: return null
@@ -1085,7 +1127,9 @@ object NodeRuntime {
             val conversationId = privateConversationId(identity.deviceId, contactId)
             val pendingIds = database.outboxDao().allPending().map { it.messageId }.toSet()
             val contactName = synchronized(contacts) { contacts[contactId]?.profile } ?: contactId
-            val messages = database.messageDao().forConversation(conversationId)
+            val stored = database.messageDao().forConversation(conversationId)
+            val byId = stored.associateBy { it.messageId }
+            val messages = stored
                 .sortedBy { it.declaredTimestamp }
                 .takeLast(400)
             org.json.JSONObject().put("contactId", contactId).put("messages", org.json.JSONArray().apply {
@@ -1096,13 +1140,22 @@ object NodeRuntime {
                             .put("sender", if (mine) mutableState.value.profile else contactName)
                             .put("text", it.body.orEmpty()).put("type", it.contentType)
                             .put("time", it.declaredTimestamp)
-                            .put("pending", mine && it.messageId in pendingIds),
+                            .put("pending", mine && it.messageId in pendingIds)
+                            .apply {
+                                quoteOf(it, byId)?.let { quote ->
+                                    put(
+                                        "replyTo",
+                                        org.json.JSONObject().put("id", quote.id).put("sender", quote.sender)
+                                            .put("text", quote.text).put("mine", quote.mine),
+                                    )
+                                }
+                            },
                     )
                 }
             })
         }
 
-        override fun linkSend(contactId: String, text: String) = sendTo(contactId, text)
+        override fun linkSend(contactId: String, text: String, replyToId: String?) = sendTo(contactId, text, replyToId)
 
         override fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) {
             if (synchronized(contacts) { !contacts.containsKey(contactId) }) return
@@ -1129,6 +1182,17 @@ object NodeRuntime {
         Log.e("MyChatNode", stage, error)
     }
 
+    /** La citazione di [message]: dal messaggio originale se è ancora qui, altrimenti dall'anteprima ricevuta. */
+    private fun quoteOf(message: MessageEntity, byId: Map<String, MessageEntity>): QuotedMessage? {
+        val id = message.replyToId ?: return null
+        val original = byId[id]
+        val senderId = original?.senderDeviceId ?: message.replyToSender
+        val mine = senderId == identity.deviceId
+        val sender = if (mine) "Tu" else synchronized(contacts) { senderId?.let { contacts[it]?.profile } } ?: "Messaggio"
+        val text = original?.let { quotePreview(it.contentType, it.body) } ?: message.replyPreview.orEmpty()
+        return QuotedMessage(id, sender, text.ifBlank { "Messaggio eliminato" }, mine)
+    }
+
     private suspend fun refreshMessages() {
         if (!::database.isInitialized) return
         val selected = selectedContactId
@@ -1139,7 +1203,9 @@ object NodeRuntime {
         val pendingIds = conversationId?.let { id ->
             database.outboxDao().allPending().filter { it.conversationId == id }.map { it.messageId }.toSet()
         }.orEmpty()
-        val messages = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty()
+        val stored = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty()
+        val byId = stored.associateBy { it.messageId }
+        val messages = stored
             .sortedBy { it.declaredTimestamp }
             .map {
             val sender = if (it.senderDeviceId == identity.deviceId) {
@@ -1156,6 +1222,7 @@ object NodeRuntime {
                 attachments[it.messageId]?.encryptedPath,
                 time = it.declaredTimestamp,
                 pending = it.messageId in pendingIds,
+                replyTo = quoteOf(it, byId),
             )
         }
         val pending = pendingIds.size

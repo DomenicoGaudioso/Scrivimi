@@ -1,13 +1,16 @@
 package io.github.domenicogaudioso.chatbox.desktop
 
-import io.github.domenicogaudioso.mychat.link.ChatTime
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -72,6 +77,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import io.github.domenicogaudioso.mychat.link.ChatTime
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.image.BufferedImage
@@ -339,7 +347,26 @@ private fun Sidebar(state: DesktopState, controller: LinkController, modifier: M
 @Composable
 private fun Conversation(state: DesktopState, thread: ChatThread, controller: LinkController, frame: Frame?) {
     var draft by remember(thread.id) { mutableStateOf("") }
+    var replyingTo by remember(thread.id) { mutableStateOf<ChatMessage?>(null) }
+    var highlighted by remember(thread.id) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val listScope = rememberCoroutineScope()
+    // Posizione di ogni messaggio nella lista: 1 per lo spazio in cima, più le etichette dei giorni.
+    val positions = remember(state.messages) {
+        var index = 1
+        buildMap {
+            state.messages.forEachIndexed { i, message ->
+                if (ChatTime.startsNewDay(state.messages.getOrNull(i - 1)?.time, message.time)) index++
+                put(message.id, index++)
+            }
+        }
+    }
+    LaunchedEffect(highlighted) {
+        if (highlighted != null) {
+            delay(1_400)
+            highlighted = null
+        }
+    }
     LaunchedEffect(state.messages.size, thread.id) {
         if (state.messages.isNotEmpty()) {
             // +1 per lo spazio in cima alla lista
@@ -348,8 +375,9 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
     }
     fun submit() {
         if (draft.isNotBlank()) {
-            controller.send(draft)
+            controller.send(draft, replyingTo?.id)
             draft = ""
+            replyingTo = null
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -385,12 +413,35 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
                     }
                 }
                 item(key = message.id) {
-                    MessageBubble(message, state.images[message.id], onSave = {
-                        chooseSaveFile(frame, message.text)?.let { controller.saveMedia(message.id, it) }
-                    })
+                    MessageBubble(
+                        message,
+                        state.images[message.id],
+                        onSave = { chooseSaveFile(frame, message.text)?.let { controller.saveMedia(message.id, it) } },
+                        onReply = { replyingTo = message },
+                        highlighted = highlighted == message.id,
+                        onQuoteClick = { id ->
+                            positions[id]?.let { position ->
+                                listScope.launch { listState.animateScrollToItem(position) }
+                                highlighted = id
+                            }
+                        },
+                    )
                 }
             }
             item { Spacer(Modifier.height(12.dp)) }
+        }
+        replyingTo?.let { reply ->
+            Row(
+                Modifier.fillMaxWidth().background(NavyPanel).padding(start = 14.dp, end = 8.dp, top = 8.dp).height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(4.dp).fillMaxHeight().background(if (reply.mine) Teal else Cardboard))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                    Text("Rispondi a ${if (reply.mine) "Tu" else reply.sender}", color = Teal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(quoteText(reply), color = TextSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton(onClick = { replyingTo = null }) { Icon(Icons.Filled.Close, "Annulla risposta", tint = TextSecondary) }
+            }
         }
         Row(
             Modifier.fillMaxWidth().background(NavyPanel).padding(10.dp),
@@ -405,6 +456,9 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
                 modifier = Modifier.weight(1f).heightIn(min = 52.dp, max = 180.dp).onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && !event.isShiftPressed) {
                         submit()
+                        true
+                    } else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape && replyingTo != null) {
+                        replyingTo = null
                         true
                     } else {
                         false
@@ -426,12 +480,39 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage, image: ByteArray?, onSave: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
+private fun MessageBubble(
+    message: ChatMessage,
+    image: ByteArray?,
+    onSave: () -> Unit,
+    onReply: () -> Unit = {},
+    highlighted: Boolean = false,
+    onQuoteClick: (String) -> Unit = {},
+) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Row(
+        Modifier.fillMaxWidth().hoverable(hover),
+        horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Al passaggio del mouse compare "Rispondi", come su WhatsApp Desktop.
+        val replyButton = @Composable {
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                if (hovered) {
+                    Text(
+                        "↩",
+                        color = TextSecondary,
+                        fontSize = 18.sp,
+                        modifier = Modifier.clip(CircleShape).clickable(onClick = onReply).padding(4.dp),
+                    )
+                }
+            }
+        }
+        if (message.mine) replyButton()
         Column(
-            modifier = Modifier.widthIn(max = 520.dp)
+            modifier = Modifier.widthIn(max = 520.dp).width(IntrinsicSize.Max)
                 .background(
-                    if (message.mine) TealDark else NavyLight,
+                    (if (message.mine) TealDark else NavyLight).let { if (highlighted) lerp(it, Teal, 0.35f) else it },
                     RoundedCornerShape(
                         topStart = 18.dp,
                         topEnd = 18.dp,
@@ -441,6 +522,18 @@ private fun MessageBubble(message: ChatMessage, image: ByteArray?, onSave: () ->
                 )
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         ) {
+            message.replyTo?.let { quote ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.2f)).clickable { onQuoteClick(quote.id) }.height(IntrinsicSize.Min),
+                ) {
+                    Box(Modifier.width(4.dp).fillMaxHeight().background(if (quote.mine) Teal else Cardboard))
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                        Text(quote.sender, color = if (quote.mine) Teal else Cardboard, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(quote.text, color = TextPrimary.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             when {
                 message.type == "IMAGE" && image != null -> {
                     val bitmap = remember(image) { runCatching { org.jetbrains.skia.Image.makeFromEncoded(image).toComposeImageBitmap() }.getOrNull() }
@@ -473,7 +566,16 @@ private fun MessageBubble(message: ChatMessage, image: ByteArray?, onSave: () ->
                 }
             }
         }
+        if (!message.mine) replyButton()
     }
+}
+
+/** Testo breve del messaggio a cui si risponde. */
+internal fun quoteText(message: ChatMessage): String = when (message.type) {
+    "IMAGE" -> "📷 Foto"
+    "VIDEO" -> "🎬 Video"
+    "DOCUMENT" -> "📄 ${message.text}"
+    else -> message.text.replace('\n', ' ')
 }
 
 @Composable

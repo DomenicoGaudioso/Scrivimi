@@ -47,6 +47,10 @@ data class MessageEntity(
     val contentType: String,
     val body: String?,
     val ciphertext: ByteArray,
+    /** Risposta a un altro messaggio: suo id, mittente e anteprima del testo. */
+    val replyToId: String? = null,
+    val replyToSender: String? = null,
+    val replyPreview: String? = null,
 )
 
 @Entity(tableName = "attachments")

@@ -25,7 +25,10 @@ class ScreenshotTest {
         )
         val messages = listOf(
             ChatMessage("1", false, "Anna", "Ciao! Hai visto le tavole aggiornate del ponte?", "TEXT", now - 600_000, false),
-            ChatMessage("2", true, "Domenico", "Sì, le ho appena controllate dal computer 👍", "TEXT", now - 540_000, false),
+            ChatMessage(
+                "2", true, "Domenico", "Sì, le ho appena controllate dal computer 👍", "TEXT", now - 540_000, false,
+                replyTo = Quote("1", "Anna", "Ciao! Hai visto le tavole aggiornate del ponte?", false),
+            ),
             ChatMessage("3", false, "Anna", "Relazione_calcolo.pdf", "DOCUMENT", now - 300_000, false),
             ChatMessage("4", true, "Domenico", "Perfetto, ci vediamo in cantiere alle 9", "TEXT", now - 60_000, true),
         )

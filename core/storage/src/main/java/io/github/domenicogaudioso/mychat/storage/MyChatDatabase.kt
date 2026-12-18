@@ -30,7 +30,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         OutboxEntity::class,
         GroupOperationEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class MyChatDatabase : RoomDatabase() {
@@ -43,24 +43,37 @@ abstract class MyChatDatabase : RoomDatabase() {
     abstract fun groupOperationDao(): GroupOperationDao
 
     companion object {
-        init {
-            System.loadLibrary("sqlcipher")
-        }
+        private val sqlcipher by lazy { System.loadLibrary("sqlcipher") }
 
-        fun create(context: Context, keyProvider: DatabaseKeyProvider, name: String = "mychat.db"): MyChatDatabase =
-            Room.databaseBuilder(context.applicationContext, MyChatDatabase::class.java, name)
+        fun create(context: Context, keyProvider: DatabaseKeyProvider, name: String = "mychat.db"): MyChatDatabase {
+            sqlcipher
+            return Room.databaseBuilder(context.applicationContext, MyChatDatabase::class.java, name)
                 .openHelperFactory(SupportOpenHelperFactory(keyProvider.getOrCreate()))
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(*MyChatMigrations.ALL)
                 .build()
-
-        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
-            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
-                db.execSQL("DROP INDEX IF EXISTS `index_messages_conversationId_senderDeviceId_senderSequence`")
-                db.execSQL(
-                    "CREATE INDEX IF NOT EXISTS `index_messages_conversationId_senderDeviceId_senderSequence` " +
-                        "ON `messages` (`conversationId`, `senderDeviceId`, `senderSequence`)",
-                )
-            }
         }
     }
+}
+
+/** Migrazioni dello schema: ogni versione dell'app deve aprire i database delle versioni precedenti. */
+internal object MyChatMigrations {
+    val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyToId` TEXT")
+            db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyToSender` TEXT")
+            db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyPreview` TEXT")
+        }
+    }
+
+    val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `index_messages_conversationId_senderDeviceId_senderSequence`")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_messages_conversationId_senderDeviceId_senderSequence` " +
+                    "ON `messages` (`conversationId`, `senderDeviceId`, `senderSequence`)",
+            )
+        }
+    }
+
+    val ALL = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }

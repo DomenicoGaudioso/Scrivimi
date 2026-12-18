@@ -39,10 +39,14 @@ interface LinkHost {
     /** {"profile","phone","avatar"?, "threads":[{"id","name","lastText","lastTime","pending"}]} */
     fun linkState(): JSONObject
 
-    /** {"contactId","messages":[{"id","mine","sender","text","type","time","delivered"}]} */
+    /**
+     * {"contactId","messages":[{"id","mine","sender","text","type","time","pending",
+     *   "replyTo":{"id","sender","text","mine"}?}]}
+     */
     fun linkMessages(contactId: String): JSONObject
 
-    fun linkSend(contactId: String, text: String)
+    /** [replyToId]: messaggio a cui si risponde, se presente. */
+    fun linkSend(contactId: String, text: String, replyToId: String? = null)
     fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray)
     fun linkMedia(messageId: String): LinkMedia?
     fun linkRead(contactId: String)
@@ -136,7 +140,8 @@ class LinkServerSession(
             }
             "send" -> {
                 val text = frame.optString("text").trim()
-                if (text.isNotEmpty()) host.linkSend(frame.getString("contactId"), text.take(8_000))
+                val replyTo = frame.optString("replyTo").takeIf { it.isNotBlank() }
+                if (text.isNotEmpty()) host.linkSend(frame.getString("contactId"), text.take(8_000), replyTo)
             }
             "sendFile" -> {
                 val bytes = Base64.getDecoder().decode(frame.getString("data"))
@@ -222,8 +227,11 @@ class LinkHub {
 class LinkClientSession(private val channel: LinkChannel, private val closeable: Closeable) : Closeable {
     fun hello(name: String) = channel.send(JSONObject().put("t", "hello").put("name", name).put("v", LinkProtocol.VERSION))
     fun open(contactId: String?) = channel.send(JSONObject().put("t", "open").put("contactId", contactId ?: ""))
-    fun send(contactId: String, text: String) =
-        channel.send(JSONObject().put("t", "send").put("contactId", contactId).put("text", text))
+    fun send(contactId: String, text: String, replyToId: String? = null) =
+        channel.send(
+            JSONObject().put("t", "send").put("contactId", contactId).put("text", text)
+                .apply { if (replyToId != null) put("replyTo", replyToId) },
+        )
 
     fun sendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) {
         require(bytes.size <= LinkProtocol.MAX_FILE_BYTES) { "Il file supera i 20 MB" }

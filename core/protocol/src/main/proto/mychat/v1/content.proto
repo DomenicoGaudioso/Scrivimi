@@ -8,6 +8,15 @@ option java_outer_classname = "ContentProto";
 
 message TextContent {
   string text = 1;
+  // Messaggio a cui si risponde (come su WhatsApp). Le versioni che non lo conoscono lo ignorano.
+  ReplyReference reply_to = 2;
+}
+
+message ReplyReference {
+  string message_id = 1;
+  string sender_device_id = 2;
+  // Anteprima del testo citato, usata se il messaggio originale non è più sul dispositivo.
+  string preview = 3;
 }
 
 message MediaContent {

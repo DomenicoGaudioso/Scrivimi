@@ -13,22 +13,27 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -51,13 +56,13 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -70,28 +75,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -102,10 +117,14 @@ import io.github.domenicogaudioso.mychat.R
 import io.github.domenicogaudioso.mychat.link.ChatTime
 import io.github.domenicogaudioso.mychat.update.AppUpdater
 import io.github.domenicogaudioso.mychat.update.UpdateUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val ScreenBackground = Color(0xFF07161E)
 private val Panel = Color(0xFF102832)
@@ -191,7 +210,8 @@ fun NodeChatScreen() {
     }
     NodeChatContent(
         state = state,
-        onSend = NodeRuntime::send,
+        onSend = { text -> NodeRuntime.send(text) },
+        onSendReply = { text, replyToId -> NodeRuntime.send(text, replyToId) },
         onSelectContact = NodeRuntime::selectContact,
         onBack = NodeRuntime::clearSelection,
         onPickPhoto = { photoPicker.launch("image/*") },
@@ -258,6 +278,7 @@ fun NodeChatScreen() {
 internal fun NodeChatContent(
     state: NodeUiState,
     onSend: (String) -> Unit,
+    onSendReply: (text: String, replyToId: String) -> Unit = { text, _ -> onSend(text) },
     onSelectContact: (String) -> Unit = {},
     onBack: () -> Unit = {},
     onPickPhoto: () -> Unit = {},
@@ -287,6 +308,7 @@ internal fun NodeChatContent(
 ) {
     var showComputers by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
+    var replyingTo by remember { mutableStateOf<NodeMessage?>(null) }
     var draft by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var showEmoji by remember { mutableStateOf(false) }
@@ -383,13 +405,19 @@ internal fun NodeChatContent(
                     showChatMenu = showChatMenu,
                     onChatMenuChange = { showChatMenu = it },
                     onSend = {
-                        onSend(draft)
+                        val reply = replyingTo
+                        if (reply != null) onSendReply(draft, reply.id) else onSend(draft)
                         draft = ""
+                        replyingTo = null
                         showEmoji = false
                     },
+                    replyingTo = replyingTo,
+                    onReply = { replyingTo = it },
+                    onCancelReply = { replyingTo = null },
                     onBack = {
                         showEmoji = false
                         showAttach = false
+                        replyingTo = null
                         onBack()
                     },
                     onPickMedia = onPickMedia,
@@ -1031,8 +1059,33 @@ private fun ChatView(
     onShowBot: () -> Unit,
     onShowApi: () -> Unit,
     onDeleteMessage: (NodeMessage) -> Unit,
+    replyingTo: NodeMessage? = null,
+    onReply: (NodeMessage) -> Unit = {},
+    onCancelReply: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val listScope = rememberCoroutineScope()
+    val inputFocus = remember { FocusRequester() }
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    // Posizione di ogni messaggio nella lista (le etichette dei giorni occupano una riga ciascuna).
+    val positions = remember(state.messages) {
+        var index = 0
+        buildMap {
+            state.messages.forEachIndexed { i, message ->
+                if (ChatTime.startsNewDay(state.messages.getOrNull(i - 1)?.time, message.time)) index++
+                put(message.id, index++)
+            }
+        }
+    }
+    LaunchedEffect(replyingTo?.id) {
+        if (replyingTo != null) runCatching { inputFocus.requestFocus() }
+    }
+    LaunchedEffect(highlighted) {
+        if (highlighted != null) {
+            delay(1_400)
+            highlighted = null
+        }
+    }
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.size + ChatTime.dayBreaks(state.messages.map { it.time }) - 1)
@@ -1126,7 +1179,18 @@ private fun ChatView(
                         item(key = "day-${message.id}") { DaySeparator(ChatTime.dayLabel(message.time)) }
                     }
                     item(key = message.id) {
-                        MessageBubble(message, onLongClick = { onDeleteMessage(message) })
+                        MessageBubble(
+                            message,
+                            onLongClick = { onDeleteMessage(message) },
+                            onReply = { onReply(message) },
+                            highlighted = highlighted == message.id,
+                            onQuoteClick = { id ->
+                                positions[id]?.let { position ->
+                                    listScope.launch { listState.animateScrollToItem(position) }
+                                    highlighted = id
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -1134,6 +1198,7 @@ private fun ChatView(
         AnimatedVisibility(visible = showEmoji) {
             EmojiPicker(onSelect = onEmojiSelect)
         }
+        replyingTo?.let { ReplyBar(it, onCancel = onCancelReply) }
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom,
@@ -1180,6 +1245,7 @@ private fun ChatView(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 52.dp, max = 164.dp)
+                            .focusRequester(inputFocus)
                             .testTag("message_input"),
                         placeholder = { Text("Messaggio", color = SecondaryText) },
                         maxLines = 6,
@@ -1424,67 +1490,125 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MessageBubble(message: NodeMessage, onLongClick: () -> Unit) {
+private fun MessageBubble(
+    message: NodeMessage,
+    onLongClick: () -> Unit,
+    onReply: () -> Unit = {},
+    highlighted: Boolean = false,
+    onQuoteClick: (String) -> Unit = {},
+) {
     var menuOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
-    ) {
-        Box {
-            Surface(
-                color = if (message.mine) Outgoing else PanelLight,
-                contentColor = PrimaryText,
-                shape = RoundedCornerShape(
-                    topStart = 20.dp,
-                    topEnd = 20.dp,
-                    bottomStart = if (message.mine) 20.dp else 6.dp,
-                    bottomEnd = if (message.mine) 6.dp else 20.dp,
-                ),
-                modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
-            ) {
-                Column(horizontalAlignment = Alignment.End) {
-                    if (message.mediaPath != null) {
-                        MediaPreview(message)
-                    } else {
-                        Text(
-                            message.text,
-                            modifier = Modifier
-                                .align(Alignment.Start)
-                                .padding(start = 15.dp, end = 30.dp, top = 11.dp, bottom = 2.dp),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                    MessageMeta(message)
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val threshold = with(density) { 64.dp.toPx() }
+    val maxDrag = with(density) { 96.dp.toPx() }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val swipeScope = rememberCoroutineScope()
+    fun release() {
+        if (abs(drag) >= threshold) onReply()
+        val from = drag
+        swipeScope.launch { animate(from, 0f) { value, _ -> drag = value } }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("swipe_${message.id}")
+            .pointerInput(message.id) {
+                // Scorri il messaggio a destra o a sinistra per rispondere, come su WhatsApp.
+                detectHorizontalDragGestures(
+                    onDragEnd = { release() },
+                    onDragCancel = { release() },
+                ) { change, amount ->
+                    change.consume()
+                    val before = abs(drag) >= threshold
+                    drag = (drag + amount).coerceIn(-maxDrag, maxDrag)
+                    if (!before && abs(drag) >= threshold) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
-            }
-            Box(modifier = Modifier.align(Alignment.TopEnd)) {
-                Text(
-                    "⋮",
-                    color = if (message.mine) Color.White.copy(alpha = 0.72f) else SecondaryText,
-                    fontSize = 17.sp,
-                    modifier = Modifier
-                        .testTag("message_menu")
-                        .clickable { menuOpen = true }
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                )
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    if (message.mediaPath == null) {
+            },
+    ) {
+        if (drag != 0f) {
+            Icon(
+                painter = painterResource(R.drawable.ic_reply),
+                contentDescription = null,
+                tint = Accent.copy(alpha = (abs(drag) / threshold).coerceIn(0f, 1f)),
+                modifier = Modifier
+                    .align(if (drag > 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 8.dp)
+                    .size(24.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(drag.roundToInt(), 0) },
+            horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+        ) {
+            Box {
+                Surface(
+                    color = (if (message.mine) Outgoing else PanelLight).let { base ->
+                        if (highlighted) lerp(base, Accent, 0.35f) else base
+                    },
+                    contentColor = PrimaryText,
+                    shape = RoundedCornerShape(
+                        topStart = 20.dp,
+                        topEnd = 20.dp,
+                        bottomStart = if (message.mine) 20.dp else 6.dp,
+                        bottomEnd = if (message.mine) 6.dp else 20.dp,
+                    ),
+                    modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
+                ) {
+                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(IntrinsicSize.Max)) {
+                        message.replyTo?.let { quote -> QuoteBlock(quote, onClick = { onQuoteClick(quote.id) }) }
+                        if (message.mediaPath != null) {
+                            MediaPreview(message)
+                        } else {
+                            Text(
+                                message.text,
+                                modifier = Modifier
+                                    .align(Alignment.Start)
+                                    .padding(start = 15.dp, end = 30.dp, top = 11.dp, bottom = 2.dp),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        MessageMeta(message)
+                    }
+                }
+                Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                    Text(
+                        "⋮",
+                        color = if (message.mine) Color.White.copy(alpha = 0.72f) else SecondaryText,
+                        fontSize = 17.sp,
+                        modifier = Modifier
+                            .testTag("message_menu")
+                            .clickable { menuOpen = true }
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("Copia testo") },
+                            text = { Text("Rispondi") },
                             onClick = {
-                                clipboard.setText(AnnotatedString(message.text))
                                 menuOpen = false
+                                onReply()
+                            },
+                        )
+                        if (message.mediaPath == null) {
+                            DropdownMenuItem(
+                                text = { Text("Copia testo") },
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(message.text))
+                                    menuOpen = false
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Elimina") },
+                            onClick = {
+                                menuOpen = false
+                                onLongClick()
                             },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text("Elimina") },
-                        onClick = {
-                            menuOpen = false
-                            onLongClick()
-                        },
-                    )
                 }
             }
         }
@@ -1748,5 +1872,76 @@ private fun DaySeparator(label: String) {
                 .padding(horizontal = 12.dp, vertical = 4.dp)
                 .testTag("day_separator"),
         )
+    }
+}
+
+@Composable
+private fun QuoteBlock(quote: QuotedMessage, onClick: () -> Unit) {
+    val barColor = if (quote.mine) Accent else Color(0xFFF59E0B)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, end = 6.dp, top = 6.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.Black.copy(alpha = 0.2f))
+            .clickable(onClick = onClick)
+            .height(IntrinsicSize.Min)
+            .testTag("quote_block"),
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(barColor),
+        )
+        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+            Text(quote.sender, color = barColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(
+                quote.text,
+                color = PrimaryText.copy(alpha = 0.8f),
+                fontSize = 13.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReplyBar(message: NodeMessage, onCancel: () -> Unit) {
+    val sender = if (message.mine) "Tu" else message.sender
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Panel)
+            .height(IntrinsicSize.Min)
+            .testTag("reply_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .fillMaxHeight()
+                .background(if (message.mine) Accent else Color(0xFFF59E0B)),
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Text("Rispondi a $sender", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                quotePreview(message.contentType, message.text),
+                color = SecondaryText,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onCancel, modifier = Modifier.testTag("cancel_reply")) {
+            Icon(Icons.Filled.Close, contentDescription = "Annulla risposta", tint = SecondaryText)
+        }
     }
 }

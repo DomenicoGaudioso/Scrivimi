@@ -23,6 +23,10 @@ import io.github.domenicogaudioso.mychat.update.UpdateUiState
 import io.github.domenicogaudioso.mychat.link.ChatTime
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
+import io.github.domenicogaudioso.mychat.chat.QuotedMessage
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeLeft
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -281,5 +285,58 @@ class NodeChatKeyboardRobolectricTest {
         compose.onAllNodesWithText(ChatTime.clock(now)).assertCountEquals(2)
         compose.onNodeWithContentDescription("Consegnato").assertIsDisplayed()
         compose.onNodeWithContentDescription("In attesa di consegna").assertIsDisplayed()
+    }
+
+    @Test
+    fun swipingAMessageRepliesWithQuote() {
+        var sentReply: Pair<String, String>? = null
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(
+                        listOf(
+                            NodeMessage("1", "Bob", "Domani alle 10?", false, time = System.currentTimeMillis()),
+                            NodeMessage(
+                                "2", "Io", "Va bene", true, time = System.currentTimeMillis(),
+                                replyTo = QuotedMessage("1", "Bob", "Domani alle 10?", false),
+                            ),
+                        ),
+                    ),
+                    onSend = {},
+                    onSendReply = { text, id -> sentReply = text to id },
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        // La risposta già inviata mostra la citazione.
+        compose.onNodeWithTag("quote_block").assertIsDisplayed()
+
+        // Scorrendo il messaggio di Bob compare la barra "Rispondi a Bob".
+        compose.onNodeWithTag("swipe_1").performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.8f) }
+        compose.onNodeWithTag("reply_bar").assertIsDisplayed()
+        compose.onNodeWithText("Rispondi a Bob").assertIsDisplayed()
+
+        compose.onNodeWithTag("message_input").performTextInput("Perfetto")
+        compose.onNodeWithContentDescription("Invia messaggio").performClick()
+        assertEquals("Perfetto" to "1", sentReply)
+        compose.onNodeWithTag("reply_bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun swipingTheOtherWayAlsoReplies() {
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(listOf(NodeMessage("1", "Bob", "Ciao", false, time = System.currentTimeMillis()))),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+        compose.onNodeWithTag("swipe_1").performTouchInput { swipeLeft(startX = width * 0.8f, endX = width * 0.2f) }
+        compose.onNodeWithText("Rispondi a Bob").assertIsDisplayed()
+        compose.onNodeWithTag("cancel_reply").performClick()
+        compose.onNodeWithTag("reply_bar").assertDoesNotExist()
     }
 }

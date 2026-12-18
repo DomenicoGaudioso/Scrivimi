@@ -91,6 +91,7 @@ class LinkProtocolTest {
         val files = CopyOnWriteArrayList<String>()
         val read = CopyOnWriteArrayList<String>()
         @Volatile var lastText = "Ciao"
+        @Volatile var lastReplyTo: String? = null
 
         override fun linkState(): JSONObject = JSONObject().put("profile", "Domenico").put(
             "threads",
@@ -100,7 +101,7 @@ class LinkProtocolTest {
         override fun linkMessages(contactId: String): JSONObject = JSONObject().put("contactId", contactId)
             .put("messages", JSONArray().put(JSONObject().put("id", "m1").put("text", lastText).put("mine", false)))
 
-        override fun linkSend(contactId: String, text: String) { sent += contactId to text; lastText = text }
+        override fun linkSend(contactId: String, text: String, replyToId: String?) { sent += contactId to text; lastText = text; lastReplyTo = replyToId }
         override fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) { files += "$fileName:${bytes.size}" }
         override fun linkMedia(messageId: String): LinkMedia? =
             if (messageId == "m1") LinkMedia("foto.jpg", "image/jpeg", byteArrayOf(1, 2, 3)) else null
@@ -140,12 +141,13 @@ class LinkProtocolTest {
                 assertEquals(listOf("anna"), host.read.toList())
                 assertTrue(hub.isWatching("anna"))
 
-                client.send("anna", "Dal computer")
+                client.send("anna", "Dal computer", replyToId = "m1")
                 client.sendFile("anna", "relazione.pdf", "application/pdf", ByteArray(1024))
                 client.requestMedia("m1")
                 val media = next("media")
                 assertEquals("foto.jpg", media.getString("name"))
                 assertEquals(listOf("anna" to "Dal computer"), host.sent.toList())
+                assertEquals("m1", host.lastReplyTo)
                 assertEquals(listOf("relazione.pdf:1024"), host.files.toList())
 
                 hub.refreshAll()

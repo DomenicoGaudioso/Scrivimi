@@ -42,9 +42,13 @@ data class ChatMessage(
     val type: String,
     val time: Long,
     val pending: Boolean,
+    /** Messaggio citato, se questo è una risposta. */
+    val replyTo: Quote? = null,
 ) {
     val isMedia: Boolean get() = type == "IMAGE" || type == "VIDEO" || type == "DOCUMENT"
 }
+
+data class Quote(val id: String, val sender: String, val text: String, val mine: Boolean)
 
 data class IncomingNotice(val contactId: String, val name: String, val text: String)
 
@@ -264,6 +268,14 @@ class LinkController(
                             item.optString("type", "TEXT"),
                             item.optLong("time"),
                             item.optBoolean("pending"),
+                            item.optJSONObject("replyTo")?.let { quote ->
+                                Quote(
+                                    quote.optString("id"),
+                                    quote.optString("sender"),
+                                    quote.optString("text"),
+                                    quote.optBoolean("mine"),
+                                )
+                            },
                         )
                     }
                 }.orEmpty()
@@ -298,12 +310,12 @@ class LinkController(
         scope.launch { runCatching { session?.open(contactId) } }
     }
 
-    fun send(text: String) {
+    fun send(text: String, replyToId: String? = null) {
         val contact = mutable.value.openContact ?: return
         val clean = text.trim()
         if (clean.isEmpty()) return
         scope.launch {
-            runCatching { session?.send(contact, clean) ?: error("Telefono non connesso") }
+            runCatching { session?.send(contact, clean, replyToId) ?: error("Telefono non connesso") }
                 .onFailure { error -> mutable.update { it.copy(error = "Messaggio non inviato: ${error.message}") } }
         }
     }

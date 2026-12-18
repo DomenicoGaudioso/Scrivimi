@@ -12,7 +12,8 @@ chatBox (già Scrivimi), ispirata a civilBox, è un progetto di messaggistica An
 2. Tocca **Nuovo contatto**: puoi scansionare il QR di un amico, mostrare il tuo QR, incollare un codice invito oppure sincronizzare la rubrica.
 3. Il QR contiene un link HTTPS che apre direttamente Scrivimi; chi non ha l'app trova nella pagina il download dell'APK. In alternativa si condivide il link di invito con qualsiasi messenger.
 4. Le chat sono separate per contatto, con lista verticale, ricerca e anteprima dell'ultimo messaggio. Foto, video e documenti si allegano dal pulsante **+**; la fotocamera si apre dallo stesso menu.
-5. Il campo messaggi usa la tastiera di sistema, con cursore e selezione del testo; il pulsante 😀 apre il pannello emoji. Dal menu della chat si programmano messaggi e si attivano risposte automatiche locali.
+5. Per rispondere a un messaggio preciso scorrilo a destra o a sinistra (oppure ⋮ → Rispondi): la risposta mostra il messaggio citato. Ogni messaggio ha l'ora di invio e la spunta di consegna; tra un giorno e l'altro compaiono "Oggi", "Ieri" o la data.
+6. Il campo messaggi usa la tastiera di sistema, con cursore e selezione del testo; il pulsante 😀 apre il pannello emoji. Dal menu della chat si programmano messaggi e si attivano risposte automatiche locali.
 
 Non esiste una directory pubblica dei numeri registrati: si aggiunge chi ti invita o chi inviti tu. I messaggi restano sui telefoni e solo l'utente può cancellarli.
 
@@ -78,7 +79,7 @@ Sfondo cosmico: NASA/ESA, Hubble Space Telescope, Arches Cluster. Icona: scatola
 
 ## Stato
 
-Release pubblica corrente: 0.4.2 (Android) e 1.0.1 (desktop). La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
+Release pubblica corrente: 0.4.3 (Android) e 1.0.2 (desktop). La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
 
 ## Moduli
 
