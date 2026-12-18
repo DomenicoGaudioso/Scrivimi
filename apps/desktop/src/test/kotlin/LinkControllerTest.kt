@@ -55,6 +55,8 @@ private class FakePhone : LinkHost, AutoCloseable {
     val hub = LinkHub()
     val linked = CopyOnWriteArrayList<LinkedDevice>()
     val sent = CopyOnWriteArrayList<String>()
+    val reactions = CopyOnWriteArrayList<String>()
+    val avatar = byteArrayOf(1, 2, 3)
     @Volatile var lastText = "Ci vediamo domani"
 
     init {
@@ -89,13 +91,14 @@ private class FakePhone : LinkHost, AutoCloseable {
 
     override fun linkState(): JSONObject = JSONObject().put("profile", "Domenico").put("ready", true).put(
         "threads",
-        JSONArray().put(JSONObject().put("id", "anna").put("name", "Anna Rossi").put("lastText", lastText).put("lastTime", 1L)),
+        JSONArray().put(JSONObject().put("id", "anna").put("name", "Anna Rossi").put("lastText", lastText).put("lastTime", 1L).put("avatar", "h1")),
     )
 
     override fun linkMessages(contactId: String): JSONObject = JSONObject().put("contactId", contactId).put(
         "messages",
         JSONArray()
-            .put(JSONObject().put("id", "m1").put("mine", false).put("sender", "Anna").put("text", "Ciao!").put("type", "TEXT").put("time", 1L))
+            .put(JSONObject().put("id", "m1").put("mine", false).put("sender", "Anna").put("text", "Ciao!").put("type", "TEXT").put("time", 1L)
+                .put("reactions", JSONArray().put(JSONObject().put("emoji", "❤️").put("count", 2).put("mine", true))))
             .put(
                 JSONObject().put("id", "m2").put("mine", true).put("sender", "Domenico").put("text", lastText).put("type", "TEXT").put("time", 2L)
                     .put("replyTo", JSONObject().put("id", "m1").put("sender", "Anna").put("text", "Ciao!").put("mine", false)),
@@ -109,7 +112,12 @@ private class FakePhone : LinkHost, AutoCloseable {
     }
 
     override fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) = Unit
-    override fun linkMedia(messageId: String): LinkMedia? = null
+    override fun linkMedia(messageId: String): LinkMedia? =
+        if (messageId == "avatar:anna") LinkMedia("avatar.jpg", "image/jpeg", avatar) else null
+
+    override fun linkReact(contactId: String, messageId: String, emoji: String) {
+        reactions += "$contactId:$messageId:$emoji"
+    }
     override fun linkRead(contactId: String) = Unit
 
     override fun close() = server.close()
@@ -156,6 +164,14 @@ class LinkControllerTest {
         controller.openChat("anna")
         waitFor("messaggi della chat") { it.messages.size == 2 }
         assertEquals(Quote("m1", "Anna", "Ciao!", false), controller.state.value.messages.last().replyTo)
+        assertEquals(listOf(ReactionChip("❤️", 2, true)), controller.state.value.messages.first().reactions)
+        val withPhoto = waitFor("foto del contatto") { it.images[avatarKey("anna")] != null }
+        assertTrue(withPhoto.images.getValue(avatarKey("anna")).contentEquals(phone.avatar))
+
+        controller.react("m1", "👍")
+        val until = System.currentTimeMillis() + 5_000
+        while (phone.reactions.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(25)
+        assertEquals(listOf("anna:m1:👍"), phone.reactions.toList())
 
         controller.send("Arrivo alle 9")
         waitFor("messaggio inviato e risincronizzato") { state ->

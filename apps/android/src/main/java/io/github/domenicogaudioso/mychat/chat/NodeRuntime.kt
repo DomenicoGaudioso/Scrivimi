@@ -29,6 +29,8 @@ import io.github.domenicogaudioso.mychat.protocol.proto.ContentType
 import io.github.domenicogaudioso.mychat.protocol.proto.ContactRequestContent
 import io.github.domenicogaudioso.mychat.protocol.proto.Envelope
 import io.github.domenicogaudioso.mychat.protocol.proto.MediaContent
+import io.github.domenicogaudioso.mychat.protocol.proto.ProfileUpdateContent
+import io.github.domenicogaudioso.mychat.protocol.proto.ReactionContent
 import io.github.domenicogaudioso.mychat.protocol.proto.ReplyReference
 import io.github.domenicogaudioso.mychat.protocol.proto.TextContent
 import io.github.domenicogaudioso.mychat.storage.DatabaseKeyProvider
@@ -67,7 +69,36 @@ data class NodeMessage(
     val pending: Boolean = false,
     /** Messaggio citato, se questo è una risposta. */
     val replyTo: QuotedMessage? = null,
+    /** Reazioni ricevute, raggruppate per emoji. */
+    val reactions: List<Reaction> = emptyList(),
 )
+
+/** Una reazione sotto un messaggio: [count] persone hanno scelto [emoji]; [mine] se c'è anche la mia. */
+data class Reaction(val emoji: String, val count: Int, val mine: Boolean)
+
+/** Emoji proposte per reagire, come su WhatsApp. */
+val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/** Tipi di messaggio che compaiono nella chat; reazioni e aggiornamenti del profilo restano dietro le quinte. */
+internal val CHAT_TYPES = setOf("TEXT", "IMAGE", "VIDEO", "DOCUMENT", "CONTACT_REQUEST")
+
+/** Messaggi di servizio: se il contatto ha una versione che non li conosce, dopo questi tentativi si rinuncia. */
+private const val MAX_CONTROL_ATTEMPTS = 30
+
+/** Per ogni messaggio, le reazioni attuali: conta l'ultima reazione di ogni persona (emoji vuota = tolta). */
+internal fun aggregateReactions(rows: List<MessageEntity>, me: String): Map<String, List<Reaction>> =
+    rows.asSequence()
+        .filter { it.contentType == "REACTION" && it.replyToId != null }
+        .groupBy { it.replyToId!! to it.senderDeviceId }
+        .values
+        .map { list -> list.maxWith(compareBy<MessageEntity>({ it.declaredTimestamp }, { it.localId })) }
+        .filter { !it.body.isNullOrBlank() }
+        .groupBy { it.replyToId!! }
+        .mapValues { (_, latest) ->
+            latest.groupBy { it.body!! }
+                .map { (emoji, people) -> Reaction(emoji, people.size, people.any { it.senderDeviceId == me }) }
+                .sortedWith(compareByDescending<Reaction> { it.count }.thenBy { it.emoji })
+        }
 
 /** Il messaggio a cui si risponde, mostrato sopra la risposta. */
 data class QuotedMessage(val id: String, val sender: String, val text: String, val mine: Boolean)
@@ -89,6 +120,8 @@ data class NodeThread(
     val lastText: String = "",
     val lastTime: Long = 0L,
     val pending: Int = 0,
+    /** Foto profilo del contatto, se l'ha condivisa. */
+    val avatar: ByteArray? = null,
 )
 
 data class NodeUiState(
@@ -147,6 +180,9 @@ object NodeRuntime {
     private var selectedContactId: String? = null
     private var nextSequence = 1L
     private val linkHub = LinkHub()
+    private val avatarCache = mutableMapOf<String, ByteArray?>()
+    private val profileQueued = mutableSetOf<String>()
+    @Volatile private var ownAvatarHash = "none"
 
     @Synchronized
     fun start(context: Context) {
@@ -387,10 +423,118 @@ object NodeRuntime {
             runCatching { loadProfilePhoto(appContext, uri) }
                 .onSuccess { bytes ->
                     photoStore.write(bytes)
+                    ownAvatarHash = avatarHash(bytes)
                     mutableState.value = mutableState.value.copy(avatar = bytes)
+                    syncProfilePhoto()
                 }
                 .onFailure { reportError("avatar", it) }
         }
+    }
+
+    /** Mette o toglie (se è già quella) la mia reazione [emoji] al messaggio [messageId] della chat aperta. */
+    fun react(messageId: String, emoji: String) {
+        val contactId = selectedContactId ?: return
+        reactTo(contactId, messageId, emoji)
+    }
+
+    fun reactTo(contactId: String, messageId: String, emoji: String) {
+        if (!mutableState.value.ready || emoji.isBlank()) return
+        scope.launch {
+            runCatching {
+                val conversationId = privateConversationId(identity.deviceId, contactId)
+                val current = database.messageDao().forConversation(conversationId)
+                    .filter { it.contentType == "REACTION" && it.replyToId == messageId && it.senderDeviceId == identity.deviceId }
+                    .maxWithOrNull(compareBy<MessageEntity>({ it.declaredTimestamp }, { it.localId }))
+                    ?.body.orEmpty()
+                enqueueControl(contactId, "REACTION", body = if (current == emoji) "" else emoji, replyToId = messageId)
+                refreshMessages()
+            }.onFailure { reportError("react", it) }
+        }
+    }
+
+    /** Messaggio di servizio (reazione, foto profilo): salvato e messo in coda, cifrato al momento dell'invio. */
+    private suspend fun enqueueControl(contactId: String, type: String, body: String?, replyToId: String?) {
+        val conversationId = privateConversationId(identity.deviceId, contactId)
+        val messageId = UUID.randomUUID().toString()
+        val sequence = nextSequence++
+        val timestamp = System.currentTimeMillis()
+        database.messageDao().insert(
+            MessageEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                senderDeviceId = identity.deviceId,
+                senderSequence = sequence,
+                lamport = sequence,
+                declaredTimestamp = timestamp,
+                contentType = type,
+                body = body,
+                ciphertext = byteArrayOf(),
+                replyToId = replyToId,
+            ),
+        )
+        database.outboxDao().insert(
+            OutboxEntity(
+                conversationId = conversationId,
+                messageId = messageId,
+                recipientDeviceId = contactId,
+                envelope = ByteArray(0),
+                state = "PENDING",
+                attempts = 0,
+                nextAttemptAt = 0,
+                createdAt = timestamp,
+            ),
+        )
+    }
+
+    // ---- Foto profilo dei contatti ----
+
+    private fun avatarHash(bytes: ByteArray?): String =
+        bytes?.let { java.security.MessageDigest.getInstance("SHA-256").digest(it).joinToString("") { b -> "%02x".format(b) }.take(16) }
+            ?: "none"
+
+    private fun contactAvatarStore(deviceId: String) =
+        ProfilePhotoStore(appContext, "avatars/${deviceId.filter { it.isLetterOrDigit() || it == '-' }}.enc")
+
+    /** La foto profilo che il contatto ci ha inviato, se c'è. */
+    fun contactAvatar(deviceId: String): ByteArray? = synchronized(avatarCache) {
+        if (!avatarCache.containsKey(deviceId)) avatarCache[deviceId] = contactAvatarStore(deviceId).read()
+        avatarCache[deviceId]
+    }
+
+    private fun profilePrefs() = appContext.getSharedPreferences("scrivimi_prefs", Context.MODE_PRIVATE)
+
+    /** Invia la mia foto profilo ai contatti che non hanno ancora l'ultima versione. */
+    private fun syncProfilePhoto() {
+        if (!::database.isInitialized || !mutableState.value.ready) return
+        val hash = ownAvatarHash
+        val recipients = synchronized(contacts) { contacts.keys.toList() }
+        val missing = recipients.filter { id ->
+            profilePrefs().getString("profile_sent_$id", "none") != hash && synchronized(profileQueued) { "$id:$hash" !in profileQueued }
+        }
+        if (missing.isEmpty()) return
+        scope.launch {
+            runCatching {
+                val alreadyQueued = database.outboxDao().allPending()
+                    .filter { database.messageDao().find(it.conversationId, it.messageId)?.contentType == "PROFILE_UPDATE" }
+                    .map { it.recipientDeviceId }
+                    .toSet()
+                missing.forEach { id ->
+                    if (!synchronized(profileQueued) { profileQueued.add("$id:$hash") }) return@forEach
+                    if (id !in alreadyQueued) enqueueControl(id, "PROFILE_UPDATE", body = null, replyToId = null)
+                }
+            }.onFailure { reportError("profile-sync", it) }
+        }
+    }
+
+    private fun profilePayload(): ByteArray {
+        val avatar = photoStore.read()
+        return ProfileUpdateContent.newBuilder()
+            .setDisplayName(mutableState.value.profile)
+            .apply {
+                if (avatar == null) setRemoveAvatar(true) else setAvatarJpeg(ByteString.copyFrom(shrinkAvatar(avatar)))
+            }
+            .build()
+            .toByteArray()
     }
 
     fun send(text: String, replyToId: String? = null) {
@@ -569,6 +713,7 @@ object NodeRuntime {
             avatar = photoStore.read(),
             apiToken = apiToken,
         )
+        ownAvatarHash = avatarHash(mutableState.value.avatar)
         database = MyChatDatabase.create(context, DatabaseKeyProvider(context))
         identityService = IdentityService(context, "node-signal")
         registration = identityService.createDeviceIdentity()
@@ -640,7 +785,9 @@ object NodeRuntime {
         val pendingByConversation = database.outboxDao().allPending().groupBy { it.conversationId }
         val threads = loaded.map { contact ->
             val conversationId = privateConversationId(identity.deviceId, contact.descriptor.deviceId)
-            val last = database.messageDao().forConversation(conversationId).maxByOrNull { it.declaredTimestamp }
+            val visible = database.messageDao().forConversation(conversationId).filter { it.contentType in CHAT_TYPES }
+            val visibleIds = visible.map { it.messageId }.toSet()
+            val last = visible.maxByOrNull { it.declaredTimestamp }
             NodeThread(
                 deviceId = contact.descriptor.deviceId,
                 profile = contact.profile,
@@ -648,7 +795,8 @@ object NodeRuntime {
                 phone = contact.phone,
                 lastText = previewOf(last),
                 lastTime = last?.declaredTimestamp ?: 0L,
-                pending = pendingByConversation[conversationId]?.size ?: 0,
+                pending = pendingByConversation[conversationId]?.count { it.messageId in visibleIds } ?: 0,
+                avatar = contactAvatar(contact.descriptor.deviceId),
             )
         }.sortedWith(compareByDescending<NodeThread> { it.lastTime }.thenBy { it.profile.lowercase() })
         mutableState.value = mutableState.value.copy(threads = threads)
@@ -830,7 +978,53 @@ object NodeRuntime {
             val contentType = validated.contentType
             val text: String
             var reply: ReplyReference? = null
+            val ack = { FrameCodec().write(connection.getOutputStream(), "OK".toByteArray()) }
             when (contentType) {
+                ContentType.REACTION -> {
+                    val reaction = ReactionContent.parseFrom(plaintext)
+                    val emoji = reaction.emoji.take(16)
+                    if (reaction.messageId.isNotBlank() && database.messageDao().find(conversationId, validated.id) == null) {
+                        database.messageDao().insert(
+                            MessageEntity(
+                                conversationId = conversationId,
+                                messageId = validated.id,
+                                senderDeviceId = validated.senderDeviceId,
+                                senderSequence = validated.senderSequence,
+                                lamport = validated.lamport,
+                                declaredTimestamp = validated.envelope.declaredTimestamp,
+                                contentType = "REACTION",
+                                body = emoji,
+                                ciphertext = ByteArray(0),
+                                replyToId = reaction.messageId,
+                            ),
+                        )
+                        val target = database.messageDao().find(conversationId, reaction.messageId)
+                        if (emoji.isNotBlank() && target?.senderDeviceId == identity.deviceId) {
+                            notifyIncoming(
+                                session.peerDeviceId,
+                                ContentType.TEXT,
+                                "Ha reagito $emoji a: ${quotePreview(target.contentType, target.body)}",
+                                validated.envelope.declaredTimestamp,
+                            )
+                        }
+                    }
+                    ack()
+                    refreshMessages()
+                    return@use
+                }
+                ContentType.PROFILE_UPDATE -> {
+                    val update = ProfileUpdateContent.parseFrom(plaintext)
+                    val photo = update.avatarJpeg.toByteArray()
+                    when {
+                        update.removeAvatar -> contactAvatarStore(session.peerDeviceId).delete()
+                        isAcceptableAvatar(photo) -> contactAvatarStore(session.peerDeviceId).write(photo)
+                    }
+                    synchronized(avatarCache) { avatarCache.remove(session.peerDeviceId) }
+                    ack()
+                    publishThreads()
+                    if (linkHub.connectedDeviceIds.isNotEmpty()) scope.launch { linkHub.refreshAll() }
+                    return@use
+                }
                 ContentType.TEXT -> {
                     val content = TextContent.parseFrom(plaintext)
                     text = content.text
@@ -852,7 +1046,11 @@ object NodeRuntime {
                     }
                     text = "${request.displayName.ifBlank { contact.profile }} ha accettato l'invito"
                 }
-                else -> return@use
+                else -> {
+                    // Tipo che questa versione non usa: lo confermiamo, così il mittente non riprova all'infinito.
+                    ack()
+                    return@use
+                }
             }
             val duplicate = database.messageDao().find(conversationId, validated.id) != null
             if (!duplicate) {
@@ -905,14 +1103,27 @@ object NodeRuntime {
                 } else {
                     item.envelope
                 }
-                runCatching {
+                var reached = false
+                val delivered = runCatching {
                     P2PConnection(tor.socksPort).connect(contact.descriptor, identity).use { connection ->
+                        reached = true
                         connection.send(bytes)
-                        val acknowledgement = String(connection.receive())
-                        if (acknowledgement == "OK") database.outboxDao().updateState(item.id, "DELIVERED")
+                        String(connection.receive()) == "OK"
                     }
-                }.onFailure { reportError("send:${item.recipientDeviceId}", it) }
+                }.onFailure { reportError("send:${item.recipientDeviceId}", it) }.getOrDefault(false)
+                val type = database.messageDao().find(item.conversationId, item.messageId)?.contentType
+                if (delivered) {
+                    database.outboxDao().updateState(item.id, "DELIVERED")
+                    if (type == "PROFILE_UPDATE") {
+                        profilePrefs().edit().putString("profile_sent_${item.recipientDeviceId}", ownAvatarHash).apply()
+                    }
+                } else if (reached && type != null && type !in CHAT_TYPES) {
+                    // Il contatto è raggiungibile ma non accetta questo messaggio: ha una versione precedente.
+                    database.outboxDao().incrementAttempts(item.id)
+                    if (item.attempts + 1 >= MAX_CONTROL_ATTEMPTS) database.outboxDao().updateState(item.id, "FAILED")
+                }
             }
+            syncProfilePhoto()
             refreshMessages()
             delay(2_000)
         }
@@ -923,6 +1134,12 @@ object NodeRuntime {
         val remote = SignalProtocolAddress(item.recipientDeviceId, 1)
         val payload = when (message.contentType) {
             "TEXT" -> textContent(message)
+            "REACTION" -> ReactionContent.newBuilder()
+                .setMessageId(message.replyToId.orEmpty())
+                .setEmoji(message.body.orEmpty())
+                .build()
+                .toByteArray()
+            "PROFILE_UPDATE" -> profilePayload()
             "IMAGE", "VIDEO", "DOCUMENT" -> {
                 val attachment = database.attachmentDao().forMessage(item.messageId).firstOrNull() ?: return null
                 val bytes = mediaVault.read(attachment.encryptedPath) ?: return null
@@ -1003,7 +1220,7 @@ object NodeRuntime {
         }
         val now = System.currentTimeMillis()
         val time = declaredTimestamp.takeIf { it in (now - 7 * 86_400_000L)..(now + 60_000L) } ?: now
-        runCatching { MessageNotifier.showIncoming(appContext, peerDeviceId, sender, preview, time, null) }
+        runCatching { MessageNotifier.showIncoming(appContext, peerDeviceId, sender, preview, time, contactAvatar(peerDeviceId)) }
             .onFailure { reportError("notify", it) }
         scope.launch { linkHub.incoming(peerDeviceId, sender, preview) }
     }
@@ -1117,7 +1334,8 @@ object NodeRuntime {
                     current.threads.forEach {
                         put(
                             org.json.JSONObject().put("id", it.deviceId).put("name", it.profile)
-                                .put("lastText", it.lastText).put("lastTime", it.lastTime).put("pending", it.pending),
+                                .put("lastText", it.lastText).put("lastTime", it.lastTime).put("pending", it.pending)
+                                .put("avatar", it.avatar?.let(::avatarHash).orEmpty()),
                         )
                     }
                 })
@@ -1129,7 +1347,9 @@ object NodeRuntime {
             val contactName = synchronized(contacts) { contacts[contactId]?.profile } ?: contactId
             val stored = database.messageDao().forConversation(conversationId)
             val byId = stored.associateBy { it.messageId }
+            val reactions = aggregateReactions(stored, identity.deviceId)
             val messages = stored
+                .filter { it.contentType in CHAT_TYPES }
                 .sortedBy { it.declaredTimestamp }
                 .takeLast(400)
             org.json.JSONObject().put("contactId", contactId).put("messages", org.json.JSONArray().apply {
@@ -1141,6 +1361,14 @@ object NodeRuntime {
                             .put("text", it.body.orEmpty()).put("type", it.contentType)
                             .put("time", it.declaredTimestamp)
                             .put("pending", mine && it.messageId in pendingIds)
+                            .put("reactions", org.json.JSONArray().apply {
+                                reactions[it.messageId].orEmpty().forEach { reaction ->
+                                    put(
+                                        org.json.JSONObject().put("emoji", reaction.emoji).put("count", reaction.count)
+                                            .put("mine", reaction.mine),
+                                    )
+                                }
+                            })
                             .apply {
                                 quoteOf(it, byId)?.let { quote ->
                                     put(
@@ -1157,6 +1385,10 @@ object NodeRuntime {
 
         override fun linkSend(contactId: String, text: String, replyToId: String?) = sendTo(contactId, text, replyToId)
 
+        override fun linkReact(contactId: String, messageId: String, emoji: String) {
+            if (synchronized(contacts) { contacts.containsKey(contactId) }) reactTo(contactId, messageId, emoji)
+        }
+
         override fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) {
             if (synchronized(contacts) { !contacts.containsKey(contactId) }) return
             scope.launch {
@@ -1166,6 +1398,10 @@ object NodeRuntime {
         }
 
         override fun linkMedia(messageId: String): LinkMedia? = kotlinx.coroutines.runBlocking {
+            if (messageId.startsWith("avatar:")) {
+                val bytes = contactAvatar(messageId.removePrefix("avatar:")) ?: return@runBlocking null
+                return@runBlocking LinkMedia("avatar.jpg", "image/jpeg", bytes)
+            }
             val attachment = database.attachmentDao().forMessage(messageId).firstOrNull() ?: return@runBlocking null
             val bytes = mediaVault.read(attachment.encryptedPath) ?: return@runBlocking null
             val name = database.messageDao().find(attachment.conversationId, messageId)?.body
@@ -1205,7 +1441,9 @@ object NodeRuntime {
         }.orEmpty()
         val stored = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty()
         val byId = stored.associateBy { it.messageId }
+        val reactions = aggregateReactions(stored, identity.deviceId)
         val messages = stored
+            .filter { it.contentType in CHAT_TYPES }
             .sortedBy { it.declaredTimestamp }
             .map {
             val sender = if (it.senderDeviceId == identity.deviceId) {
@@ -1223,9 +1461,10 @@ object NodeRuntime {
                 time = it.declaredTimestamp,
                 pending = it.messageId in pendingIds,
                 replyTo = quoteOf(it, byId),
+                reactions = reactions[it.messageId].orEmpty(),
             )
         }
-        val pending = pendingIds.size
+        val pending = messages.count { it.pending }
         mutableState.value = mutableState.value.copy(
             messages = messages,
             pending = pending,

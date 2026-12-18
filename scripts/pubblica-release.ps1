@@ -1,7 +1,7 @@
 # Pubblica una release di chatBox. L'APK lo compila GitHub con la chiave di firma di questo PC.
 # Uso (PowerShell, nella cartella del progetto):  powershell -ExecutionPolicy Bypass -File .\scripts\pubblica-release.ps1
 # Requisiti: GitHub CLI collegata una volta con "gh auth login".
-param([string]$Version = "0.4.3")
+param([string]$Version = "0.4.4")
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $repo = "DomenicoGaudioso/Scrivimi"

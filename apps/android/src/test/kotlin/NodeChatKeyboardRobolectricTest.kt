@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,6 +29,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeLeft
 import org.junit.Test
+import androidx.compose.ui.test.longClick
+import io.github.domenicogaudioso.mychat.chat.Reaction
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -338,5 +341,74 @@ class NodeChatKeyboardRobolectricTest {
         compose.onNodeWithText("Rispondi a Bob").assertIsDisplayed()
         compose.onNodeWithTag("cancel_reply").performClick()
         compose.onNodeWithTag("reply_bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun reactionsAreShownAndToggled() {
+        val reacted = mutableListOf<Pair<String, String>>()
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(
+                        listOf(
+                            NodeMessage(
+                                "1", "Bob", "Andiamo al mare?", false,
+                                reactions = listOf(Reaction("❤️", 2, true), Reaction("😂", 1, false)),
+                            ),
+                        ),
+                    ),
+                    onSend = {},
+                    onReact = { id, emoji -> reacted += id to emoji },
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithTag("reaction_chip_😂").assertIsDisplayed()
+        compose.onNodeWithText(" 2").assertIsDisplayed()
+        // Tocco la mia reazione per toglierla.
+        compose.onNodeWithTag("reaction_chip_❤️").performClick()
+        // Tenendo premuto il messaggio compare la barra delle reazioni.
+        compose.onNodeWithText("Andiamo al mare?").performTouchInput { longClick() }
+        compose.onNodeWithTag("react_👍").performClick()
+        // Le reazioni ci sono anche nel menu ⋮.
+        compose.onNodeWithTag("message_menu").performClick()
+        compose.onNodeWithTag("react_🙏").performClick()
+        assertEquals(listOf("1" to "❤️", "1" to "👍", "1" to "🙏"), reacted)
+    }
+
+    @Test
+    fun longPressStillOffersDelete() {
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(listOf(NodeMessage("1", "Io", "da eliminare", true))),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+        compose.onNodeWithText("da eliminare").performTouchInput { longClick() }
+        compose.onNodeWithText("Elimina").performClick()
+        compose.onNodeWithText("Eliminare il messaggio?").assertIsDisplayed()
+    }
+
+    @Test
+    fun contactPhotoIsShownInListAndChat() {
+        val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.rgb(230, 120, 40))
+        val jpeg = java.io.ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        val withPhoto = threads.map { if (it.deviceId == "bob-id") it.copy(avatar = jpeg) else it }
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = NodeUiState(profile = "Io", ready = true, threads = withPhoto),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Foto di Bob").assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Foto di Alice").assertCountEquals(0)
     }
 }

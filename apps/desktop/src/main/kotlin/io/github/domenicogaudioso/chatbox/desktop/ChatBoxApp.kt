@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -299,7 +300,7 @@ private fun Sidebar(state: DesktopState, controller: LinkController, modifier: M
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Avatar(thread.name, null, 46)
+                    Avatar(thread.name, state.images[avatarKey(thread.id)], 46)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -385,7 +386,7 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
             Modifier.fillMaxWidth().background(NavyPanel).padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(thread.name, null, 40)
+            Avatar(thread.name, state.images[avatarKey(thread.id)], 40)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(thread.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
@@ -418,6 +419,7 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
                         state.images[message.id],
                         onSave = { chooseSaveFile(frame, message.text)?.let { controller.saveMedia(message.id, it) } },
                         onReply = { replyingTo = message },
+                        onReact = { emoji -> controller.react(message.id, emoji) },
                         highlighted = highlighted == message.id,
                         onQuoteClick = { id ->
                             positions[id]?.let { position ->
@@ -485,11 +487,13 @@ private fun MessageBubble(
     image: ByteArray?,
     onSave: () -> Unit,
     onReply: () -> Unit = {},
+    onReact: (String) -> Unit = {},
     highlighted: Boolean = false,
     onQuoteClick: (String) -> Unit = {},
 ) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    var picker by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().hoverable(hover),
         horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start,
@@ -497,8 +501,34 @@ private fun MessageBubble(
     ) {
         // Al passaggio del mouse compare "Rispondi", come su WhatsApp Desktop.
         val replyButton = @Composable {
-            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                if (hovered) {
+            Row(Modifier.width(64.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                if (hovered || picker) {
+                    Box {
+                        Text(
+                            "☺",
+                            color = TextSecondary,
+                            fontSize = 18.sp,
+                            modifier = Modifier.clip(CircleShape).clickable { picker = true }.padding(4.dp),
+                        )
+                        DropdownMenu(expanded = picker, onDismissRequest = { picker = false }) {
+                            val mine = message.reactions.firstOrNull { it.mine }?.emoji
+                            Row(Modifier.padding(horizontal = 6.dp)) {
+                                QUICK_REACTIONS.forEach { emoji ->
+                                    Text(
+                                        emoji,
+                                        fontSize = 22.sp,
+                                        modifier = Modifier.clip(CircleShape)
+                                            .background(if (emoji == mine) Teal.copy(alpha = 0.3f) else Color.Transparent)
+                                            .clickable {
+                                                picker = false
+                                                onReact(emoji)
+                                            }
+                                            .padding(6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Text(
                         "↩",
                         color = TextSecondary,
@@ -509,6 +539,7 @@ private fun MessageBubble(
             }
         }
         if (message.mine) replyButton()
+        Column(horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
         Column(
             modifier = Modifier.widthIn(max = 520.dp).width(IntrinsicSize.Max)
                 .background(
@@ -565,6 +596,23 @@ private fun MessageBubble(
                     Text(if (message.pending) "🕓" else "✓", color = TextSecondary, fontSize = 11.sp)
                 }
             }
+        }
+        if (message.reactions.isNotEmpty()) {
+            Row(Modifier.offset(y = (-4).dp).padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                message.reactions.forEach { reaction ->
+                    Text(
+                        reaction.emoji + if (reaction.count > 1) " ${reaction.count}" else "",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(if (reaction.mine) Teal.copy(alpha = 0.3f) else NavyPanel)
+                            .border(1.dp, Navy, RoundedCornerShape(10.dp))
+                            .clickable { onReact(reaction.emoji) }
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
         }
         if (!message.mine) replyButton()
     }

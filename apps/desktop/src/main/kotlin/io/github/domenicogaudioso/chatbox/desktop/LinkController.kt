@@ -32,6 +32,8 @@ data class ChatThread(
     val lastText: String,
     val lastTime: Long,
     val pending: Int,
+    /** Impronta della foto profilo del contatto ("" = nessuna foto). */
+    val avatarHash: String = "",
 )
 
 data class ChatMessage(
@@ -44,9 +46,18 @@ data class ChatMessage(
     val pending: Boolean,
     /** Messaggio citato, se questo è una risposta. */
     val replyTo: Quote? = null,
+    val reactions: List<ReactionChip> = emptyList(),
 ) {
     val isMedia: Boolean get() = type == "IMAGE" || type == "VIDEO" || type == "DOCUMENT"
 }
+
+data class ReactionChip(val emoji: String, val count: Int, val mine: Boolean)
+
+/** Emoji proposte per reagire, le stesse del telefono. */
+val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+/** Chiave con cui la foto di un contatto è conservata in [DesktopState.images]. */
+fun avatarKey(contactId: String) = "avatar:$contactId"
 
 data class Quote(val id: String, val sender: String, val text: String, val mine: Boolean)
 
@@ -87,6 +98,9 @@ class LinkController(
 
     /** Media richiesti per essere salvati su file. */
     private val pendingSaves = mutableMapOf<String, File>()
+
+    /** Foto profilo dei contatti già richieste al telefono, per impronta. */
+    private val requestedAvatars = mutableMapOf<String, String>()
 
     private lateinit var identity: TransportIdentity
     private var onionHostname: String? = null
@@ -177,6 +191,7 @@ class LinkController(
                         reachedPhone = true
                         val client = LinkClientSession(LinkChannel(connection.input, connection.output), connection)
                         session = client
+                        synchronized(requestedAvatars) { requestedAvatars.clear() }
                         client.hello(store.computerName())
                         mutable.value.openContact?.let(client::open)
                         val keepAlive = launch {
@@ -238,6 +253,7 @@ class LinkController(
                             item.optString("lastText"),
                             item.optLong("lastTime"),
                             item.optInt("pending"),
+                            item.optString("avatar"),
                         )
                     }
                 }.orEmpty()
@@ -253,6 +269,7 @@ class LinkController(
                         error = null,
                     )
                 }
+                syncAvatars(threads)
             }
             "messages" -> {
                 val contactId = frame.optString("contactId")
@@ -276,6 +293,12 @@ class LinkController(
                                     quote.optBoolean("mine"),
                                 )
                             },
+                            item.optJSONArray("reactions")?.let { list ->
+                                (0 until list.length()).map { r ->
+                                    val reaction = list.getJSONObject(r)
+                                    ReactionChip(reaction.optString("emoji"), reaction.optInt("count", 1), reaction.optBoolean("mine"))
+                                }
+                            }.orEmpty(),
                         )
                     }
                 }.orEmpty()
@@ -303,7 +326,34 @@ class LinkController(
         }
     }
 
+    /** Chiede al telefono le foto profilo nuove o cambiate; toglie quelle rimosse. */
+    private fun syncAvatars(threads: List<ChatThread>) {
+        val wanted = mutableListOf<String>()
+        synchronized(requestedAvatars) {
+            threads.forEach { thread ->
+                val previous = requestedAvatars[thread.id]
+                if (previous == thread.avatarHash) return@forEach
+                requestedAvatars[thread.id] = thread.avatarHash
+                if (thread.avatarHash.isBlank()) {
+                    mutable.update { it.copy(images = it.images - avatarKey(thread.id)) }
+                } else {
+                    wanted += thread.id
+                }
+            }
+        }
+        wanted.forEach { id -> runCatching { session?.requestMedia(avatarKey(id)) } }
+    }
+
     // ---- Azioni dall'interfaccia ----
+
+    /** Mette (o toglie, se è la stessa) una reazione a un messaggio della chat aperta. */
+    fun react(messageId: String, emoji: String) {
+        val contact = mutable.value.openContact ?: return
+        scope.launch {
+            runCatching { session?.react(contact, messageId, emoji) ?: error("Telefono non connesso") }
+                .onFailure { error -> mutable.update { it.copy(error = "Reazione non inviata: ${error.message}") } }
+        }
+    }
 
     fun openChat(contactId: String?) {
         mutable.update { it.copy(openContact = contactId, messages = emptyList()) }

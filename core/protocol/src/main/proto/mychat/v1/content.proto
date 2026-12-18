@@ -47,4 +47,12 @@ message ProfileUpdateContent {
   optional string display_name = 1;
   optional ImageContent avatar = 2;
   bool remove_avatar = 3;
+  // Foto profilo (JPEG quadrato, piccolo) inviata direttamente ai contatti.
+  bytes avatar_jpeg = 4;
+}
+
+// Reazione a un messaggio; emoji vuota = reazione tolta.
+message ReactionContent {
+  string message_id = 1;
+  string emoji = 2;
 }

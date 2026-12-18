@@ -15,8 +15,9 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlin.math.min
 
-class ProfilePhotoStore(private val context: Context) {
-    private val file = File(context.filesDir, "profile_avatar.enc")
+/** Una foto profilo cifrata sul telefono: la propria, o quella di un contatto ([fileName] diverso). */
+class ProfilePhotoStore(private val context: Context, fileName: String = "profile_avatar.enc") {
+    private val file = File(context.filesDir, fileName)
 
     fun read(): ByteArray? = runCatching {
         if (!file.exists()) return null
@@ -26,7 +27,12 @@ class ProfilePhotoStore(private val context: Context) {
         cipher.doFinal(bytes.copyOfRange(12, bytes.size))
     }.getOrNull()
 
+    fun delete() {
+        file.delete()
+    }
+
     fun write(bytes: ByteArray) {
+        file.parentFile?.mkdirs()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         file.writeBytes(cipher.iv + cipher.doFinal(bytes))
@@ -76,4 +82,29 @@ fun loadProfilePhoto(context: Context, uri: Uri): ByteArray {
     square.recycle()
     check(bytes.size <= 400_000) { "La foto scelta è troppo grande" }
     return bytes
+}
+/** Versione piccola (256 px) della foto da inviare ai contatti: pochi KB, arriva anche via Tor. */
+fun shrinkAvatar(bytes: ByteArray, side: Int = 256): ByteArray {
+    val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        ?: error("Foto profilo non leggibile")
+    val scaled = if (decoded.width > side || decoded.height > side) {
+        Bitmap.createScaledBitmap(decoded, side, side * decoded.height / decoded.width.coerceAtLeast(1), true)
+    } else {
+        decoded
+    }
+    return ByteArrayOutputStream().use { output ->
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)
+        output.toByteArray()
+    }.also {
+        if (scaled !== decoded) scaled.recycle()
+        decoded.recycle()
+    }
+}
+
+/** true se [bytes] è un'immagine valida e di dimensione ragionevole per una foto profilo ricevuta. */
+fun isAcceptableAvatar(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty() || bytes.size > 300_000) return false
+    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    return options.outWidth in 1..2048 && options.outHeight in 1..2048
 }

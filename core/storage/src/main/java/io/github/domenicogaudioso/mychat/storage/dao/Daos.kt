@@ -86,6 +86,9 @@ interface OutboxDao {
     @Query("UPDATE outbox SET state = :state WHERE id = :id")
     suspend fun updateState(id: Long, state: String)
 
+    @Query("UPDATE outbox SET attempts = attempts + 1 WHERE id = :id")
+    suspend fun incrementAttempts(id: Long)
+
     @Query("DELETE FROM outbox WHERE messageId = :messageId")
     suspend fun deleteForMessage(messageId: String)
 }

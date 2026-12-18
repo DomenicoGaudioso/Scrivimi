@@ -24,14 +24,24 @@ class ScreenshotTest {
             ChatThread("lucia", "Lucia Verdi", "Grazie mille!", now - 90_000_000, 1),
         )
         val messages = listOf(
-            ChatMessage("1", false, "Anna", "Ciao! Hai visto le tavole aggiornate del ponte?", "TEXT", now - 600_000, false),
+            ChatMessage("1", false, "Anna", "Ciao! Hai visto le tavole aggiornate del ponte?", "TEXT", now - 600_000, false,
+                reactions = listOf(ReactionChip("❤️", 1, true))),
             ChatMessage(
                 "2", true, "Domenico", "Sì, le ho appena controllate dal computer 👍", "TEXT", now - 540_000, false,
+                reactions = listOf(ReactionChip("👍", 1, false)),
                 replyTo = Quote("1", "Anna", "Ciao! Hai visto le tavole aggiornate del ponte?", false),
             ),
             ChatMessage("3", false, "Anna", "Relazione_calcolo.pdf", "DOCUMENT", now - 300_000, false),
             ChatMessage("4", true, "Domenico", "Perfetto, ci vediamo in cantiere alle 9", "TEXT", now - 60_000, true),
         )
+        // Foto finta per Anna: un cerchio arancione con una "A", come se arrivasse dal suo telefono.
+        val photo = java.awt.image.BufferedImage(96, 96, java.awt.image.BufferedImage.TYPE_INT_RGB).let { img ->
+            val g = img.createGraphics()
+            g.color = java.awt.Color(232, 121, 52); g.fillRect(0, 0, 96, 96)
+            g.color = java.awt.Color(255, 236, 210); g.fillOval(28, 14, 40, 40); g.fillOval(14, 58, 68, 60)
+            g.dispose()
+            java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(img, "png", it) }.toByteArray()
+        }
         val states = mapOf(
             "desktop-avvio" to DesktopState(phase = Phase.STARTING, status = "Connessione a Tor 45% · Loading relay descriptors", torProgress = 45),
             "desktop-abbinamento" to DesktopState(
@@ -42,6 +52,7 @@ class ScreenshotTest {
             ),
             "desktop-chat" to DesktopState(
                 phase = Phase.ONLINE, phoneProfile = "Domenico", threads = threads, openContact = "anna", messages = messages,
+                images = mapOf(avatarKey("anna") to photo),
             ),
         )
         states.forEach { (name, state) ->

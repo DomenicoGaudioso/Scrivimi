@@ -41,13 +41,16 @@ interface LinkHost {
 
     /**
      * {"contactId","messages":[{"id","mine","sender","text","type","time","pending",
-     *   "replyTo":{"id","sender","text","mine"}?}]}
+     *   "replyTo":{"id","sender","text","mine"}?, "reactions":[{"emoji","count","mine"}]}]}
      */
     fun linkMessages(contactId: String): JSONObject
 
     /** [replyToId]: messaggio a cui si risponde, se presente. */
     fun linkSend(contactId: String, text: String, replyToId: String? = null)
     fun linkSendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray)
+
+    /** Mette o toglie la reazione [emoji] al messaggio [messageId]. */
+    fun linkReact(contactId: String, messageId: String, emoji: String) = Unit
     fun linkMedia(messageId: String): LinkMedia?
     fun linkRead(contactId: String)
 }
@@ -143,6 +146,11 @@ class LinkServerSession(
                 val replyTo = frame.optString("replyTo").takeIf { it.isNotBlank() }
                 if (text.isNotEmpty()) host.linkSend(frame.getString("contactId"), text.take(8_000), replyTo)
             }
+            "react" -> {
+                val messageId = frame.optString("messageId")
+                val emoji = frame.optString("emoji").take(16)
+                if (messageId.isNotBlank() && emoji.isNotBlank()) host.linkReact(frame.getString("contactId"), messageId, emoji)
+            }
             "sendFile" -> {
                 val bytes = Base64.getDecoder().decode(frame.getString("data"))
                 require(bytes.size <= LinkProtocol.MAX_FILE_BYTES) { "File troppo grande" }
@@ -232,6 +240,9 @@ class LinkClientSession(private val channel: LinkChannel, private val closeable:
             JSONObject().put("t", "send").put("contactId", contactId).put("text", text)
                 .apply { if (replyToId != null) put("replyTo", replyToId) },
         )
+
+    fun react(contactId: String, messageId: String, emoji: String) =
+        channel.send(JSONObject().put("t", "react").put("contactId", contactId).put("messageId", messageId).put("emoji", emoji))
 
     fun sendFile(contactId: String, fileName: String, mimeType: String, bytes: ByteArray) {
         require(bytes.size <= LinkProtocol.MAX_FILE_BYTES) { "Il file supera i 20 MB" }

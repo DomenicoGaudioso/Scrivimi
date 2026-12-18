@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -255,6 +256,7 @@ fun NodeChatScreen() {
         onShareInvite = { code -> shareInviteCode(code, null) },
         onImportContact = NodeRuntime::importContact,
         onDeleteMessage = NodeRuntime::deleteMessage,
+        onReact = NodeRuntime::react,
         onLinkComputer = {
             qrScanner.launch(
                 ScanOptions()
@@ -296,6 +298,7 @@ internal fun NodeChatContent(
     onShareInvite: (String) -> Unit = {},
     onImportContact: (String) -> Boolean = { false },
     onDeleteMessage: (String) -> Unit = {},
+    onReact: (messageId: String, emoji: String) -> Unit = { _, _ -> },
     onLinkComputer: () -> Unit = {},
     onUnlinkComputer: (String) -> Unit = {},
     onClearLinkMessage: () -> Unit = {},
@@ -432,6 +435,7 @@ internal fun NodeChatContent(
                     onShowBot = { showBot = true },
                     onShowApi = { showApi = true },
                     onDeleteMessage = { messageToDelete = it },
+                    onReact = onReact,
                 )
             }
         }
@@ -957,7 +961,7 @@ private fun ThreadRow(thread: NodeThread, onClick: () -> Unit) {
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ProfileAvatar(thread.profile)
+            ProfileAvatar(thread.profile, avatar = thread.avatar)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1062,6 +1066,7 @@ private fun ChatView(
     replyingTo: NodeMessage? = null,
     onReply: (NodeMessage) -> Unit = {},
     onCancelReply: () -> Unit = {},
+    onReact: (messageId: String, emoji: String) -> Unit = { _, _ -> },
 ) {
     val listState = rememberLazyListState()
     val listScope = rememberCoroutineScope()
@@ -1104,7 +1109,7 @@ private fun ChatView(
                         tint = PrimaryText,
                     )
                 }
-                ProfileAvatar(thread.profile, small = true)
+                ProfileAvatar(thread.profile, small = true, avatar = thread.avatar)
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1183,6 +1188,7 @@ private fun ChatView(
                             message,
                             onLongClick = { onDeleteMessage(message) },
                             onReply = { onReply(message) },
+                            onReact = { emoji -> onReact(message.id, emoji) },
                             highlighted = highlighted == message.id,
                             onQuoteClick = { id ->
                                 positions[id]?.let { position ->
@@ -1458,9 +1464,21 @@ private fun ProfilePhotoButton(avatar: ByteArray?, profile: String, onClick: () 
 }
 
 @Composable
-private fun ProfileAvatar(profile: String, small: Boolean = false) {
+private fun ProfileAvatar(profile: String, small: Boolean = false, avatar: ByteArray? = null) {
+    val image = remember(avatar) {
+        avatar?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() }
+    }
     Surface(color = PanelLight, shape = CircleShape, modifier = Modifier.size(if (small) 42.dp else 52.dp)) {
         Box(contentAlignment = Alignment.Center) {
+            if (image != null) {
+                Image(
+                    image,
+                    contentDescription = "Foto di $profile",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+                return@Box
+            }
             Text(
                 profile.firstOrNull()?.uppercase() ?: "M",
                 color = Accent,
@@ -1496,8 +1514,10 @@ private fun MessageBubble(
     onReply: () -> Unit = {},
     highlighted: Boolean = false,
     onQuoteClick: (String) -> Unit = {},
+    onReact: (String) -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var pickerOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -1556,7 +1576,13 @@ private fun MessageBubble(
                         bottomStart = if (message.mine) 20.dp else 6.dp,
                         bottomEnd = if (message.mine) 6.dp else 20.dp,
                     ),
-                    modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
+                    modifier = Modifier.combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            pickerOpen = true
+                        },
+                    ),
                 ) {
                     Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(IntrinsicSize.Max)) {
                         message.replyTo?.let { quote -> QuoteBlock(quote, onClick = { onQuoteClick(quote.id) }) }
@@ -1585,6 +1611,13 @@ private fun MessageBubble(
                             .padding(horizontal = 7.dp, vertical = 3.dp),
                     )
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        ReactionPicker(
+                            message,
+                            onPick = { emoji ->
+                                menuOpen = false
+                                onReact(emoji)
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("Rispondi") },
                             onClick = {
@@ -1608,6 +1641,91 @@ private fun MessageBubble(
                                 onLongClick()
                             },
                         )
+                    }
+                }
+                DropdownMenu(
+                    expanded = pickerOpen,
+                    onDismissRequest = { pickerOpen = false },
+                    modifier = Modifier.testTag("reaction_picker"),
+                ) {
+                    ReactionPicker(
+                        message,
+                        onPick = { emoji ->
+                            pickerOpen = false
+                            onReact(emoji)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Rispondi") },
+                        onClick = {
+                            pickerOpen = false
+                            onReply()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Elimina") },
+                        onClick = {
+                            pickerOpen = false
+                            onLongClick()
+                        },
+                    )
+                }
+            }
+            if (message.reactions.isNotEmpty()) {
+                ReactionChips(message, onReact)
+            }
+        }
+    }
+}
+
+/** Riga di emoji rapide: toccarne una aggiunge la reazione (o la toglie se era già la tua). */
+@Composable
+private fun ReactionPicker(message: NodeMessage, onPick: (String) -> Unit) {
+    val mine = message.reactions.firstOrNull { it.mine }?.emoji
+    Row(
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        QUICK_REACTIONS.forEach { emoji ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(if (emoji == mine) Accent.copy(alpha = 0.35f) else Color.Transparent)
+                    .testTag("react_$emoji")
+                    .clickable { onPick(emoji) },
+            ) { Text(emoji, fontSize = 22.sp) }
+        }
+    }
+}
+
+/** Le reazioni sotto il fumetto, come su WhatsApp: emoji + quante persone l'hanno messa. */
+@Composable
+private fun ReactionChips(message: NodeMessage, onReact: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .offset(y = (-6).dp)
+            .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        message.reactions.forEach { reaction ->
+            Surface(
+                color = if (reaction.mine) Accent.copy(alpha = 0.28f) else Panel,
+                contentColor = PrimaryText,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, ScreenBackground),
+                modifier = Modifier
+                    .testTag("reaction_chip_${reaction.emoji}")
+                    .clickable { onReact(reaction.emoji) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(reaction.emoji, fontSize = 14.sp)
+                    if (reaction.count > 1) {
+                        Text(" ${reaction.count}", fontSize = 12.sp, color = SecondaryText)
                     }
                 }
             }

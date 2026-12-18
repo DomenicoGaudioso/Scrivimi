@@ -16,6 +16,7 @@ enum ContentType {
   GROUP_OPERATION = 6;
   VIDEO = 7;
   DOCUMENT = 8;
+  REACTION = 9;
 }
 
 message AttachmentReference {
