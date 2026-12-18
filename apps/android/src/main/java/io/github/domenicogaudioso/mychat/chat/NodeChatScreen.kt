@@ -85,6 +85,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -97,6 +99,7 @@ import androidx.core.content.FileProvider
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.domenicogaudioso.mychat.R
+import io.github.domenicogaudioso.mychat.link.ChatTime
 import io.github.domenicogaudioso.mychat.update.AppUpdater
 import io.github.domenicogaudioso.mychat.update.UpdateUiState
 import java.io.File
@@ -947,7 +950,7 @@ private fun ThreadRow(thread: NodeThread, onClick: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    formatTime(thread.lastTime),
+                    ChatTime.listLabel(thread.lastTime),
                     color = SecondaryText,
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -1031,7 +1034,9 @@ private fun ChatView(
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.size - 1)
+        if (state.messages.isNotEmpty()) {
+            listState.animateScrollToItem(state.messages.size + ChatTime.dayBreaks(state.messages.map { it.time }) - 1)
+        }
     }
     Column(modifier = Modifier.fillMaxSize()) {
         Surface(color = Panel, modifier = Modifier.fillMaxWidth()) {
@@ -1115,8 +1120,14 @@ private fun ChatView(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message, onLongClick = { onDeleteMessage(message) })
+                state.messages.forEachIndexed { index, message ->
+                    val previous = state.messages.getOrNull(index - 1)
+                    if (ChatTime.startsNewDay(previous?.time, message.time)) {
+                        item(key = "day-${message.id}") { DaySeparator(ChatTime.dayLabel(message.time)) }
+                    }
+                    item(key = message.id) {
+                        MessageBubble(message, onLongClick = { onDeleteMessage(message) })
+                    }
                 }
             }
         }
@@ -1432,14 +1443,19 @@ private fun MessageBubble(message: NodeMessage, onLongClick: () -> Unit) {
                 ),
                 modifier = Modifier.combinedClickable(onClick = {}, onLongClick = onLongClick),
             ) {
-                if (message.mediaPath != null) {
-                    MediaPreview(message)
-                } else {
-                    Text(
-                        message.text,
-                        modifier = Modifier.padding(start = 15.dp, end = 30.dp, top = 11.dp, bottom = 11.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                Column(horizontalAlignment = Alignment.End) {
+                    if (message.mediaPath != null) {
+                        MediaPreview(message)
+                    } else {
+                        Text(
+                            message.text,
+                            modifier = Modifier
+                                .align(Alignment.Start)
+                                .padding(start = 15.dp, end = 30.dp, top = 11.dp, bottom = 2.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    MessageMeta(message)
                 }
             }
             Box(modifier = Modifier.align(Alignment.TopEnd)) {
@@ -1692,4 +1708,45 @@ private fun UpdateDialog(
         titleContentColor = PrimaryText,
         textContentColor = PrimaryText,
     )
+}
+
+@Composable
+private fun MessageMeta(message: NodeMessage) {
+    val clock = ChatTime.clock(message.time)
+    if (clock.isEmpty() && !message.mine) return
+    val tint = if (message.mine) Color.White.copy(alpha = 0.7f) else SecondaryText
+    Row(
+        modifier = Modifier
+            .padding(start = 15.dp, end = 10.dp, bottom = 6.dp, top = 2.dp)
+            .testTag("message_meta"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (clock.isNotEmpty()) Text(clock, color = tint, fontSize = 11.sp)
+        if (message.mine) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                if (message.pending) "🕓" else "✓",
+                color = tint,
+                fontSize = 11.sp,
+                modifier = Modifier.semantics {
+                    contentDescription = if (message.pending) "In attesa di consegna" else "Consegnato"
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DaySeparator(label: String) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Text(
+            label,
+            color = SecondaryText,
+            fontSize = 12.sp,
+            modifier = Modifier
+                .background(PanelLight, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .testTag("day_separator"),
+        )
+    }
 }

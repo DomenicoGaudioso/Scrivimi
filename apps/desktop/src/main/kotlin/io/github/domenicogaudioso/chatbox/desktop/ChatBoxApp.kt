@@ -1,5 +1,6 @@
 package io.github.domenicogaudioso.chatbox.desktop
 
+import io.github.domenicogaudioso.mychat.link.ChatTime
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,9 +76,6 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.image.BufferedImage
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 // Palette civilBox: blu navy, teal e cartone.
 private val Navy = Color(0xFF16212E)
@@ -305,7 +303,7 @@ private fun Sidebar(state: DesktopState, controller: LinkController, modifier: M
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(formatTime(thread.lastTime), color = if (selected) TextPrimary else TextSecondary, fontSize = 12.sp)
+                            Text(ChatTime.listLabel(thread.lastTime), color = if (selected) TextPrimary else TextSecondary, fontSize = 12.sp)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -343,7 +341,10 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
     var draft by remember(thread.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(state.messages.size, thread.id) {
-        if (state.messages.isNotEmpty()) listState.scrollToItem(state.messages.size - 1)
+        if (state.messages.isNotEmpty()) {
+            // +1 per lo spazio in cima alla lista
+            listState.scrollToItem(state.messages.size + ChatTime.dayBreaks(state.messages.map { it.time }))
+        }
     }
     fun submit() {
         if (draft.isNotBlank()) {
@@ -369,10 +370,25 @@ private fun Conversation(state: DesktopState, thread: ChatThread, controller: Li
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item { Spacer(Modifier.height(12.dp)) }
-            items(state.messages, key = { it.id }) { message ->
-                MessageBubble(message, state.images[message.id], onSave = {
-                    chooseSaveFile(frame, message.text)?.let { controller.saveMedia(message.id, it) }
-                })
+            state.messages.forEachIndexed { index, message ->
+                val previous = state.messages.getOrNull(index - 1)
+                if (ChatTime.startsNewDay(previous?.time, message.time)) {
+                    item(key = "day-${message.id}") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                ChatTime.dayLabel(message.time),
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.background(NavyLight, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+                item(key = message.id) {
+                    MessageBubble(message, state.images[message.id], onSave = {
+                        chooseSaveFile(frame, message.text)?.let { controller.saveMedia(message.id, it) }
+                    })
+                }
             }
             item { Spacer(Modifier.height(12.dp)) }
         }
@@ -450,7 +466,7 @@ private fun MessageBubble(message: ChatMessage, image: ByteArray?, onSave: () ->
                 else -> Text(message.text, color = TextPrimary, fontSize = 15.sp)
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatTime(message.time), color = TextSecondary, fontSize = 11.sp)
+                Text(ChatTime.clock(message.time), color = TextSecondary, fontSize = 11.sp)
                 if (message.mine) {
                     Spacer(Modifier.width(4.dp))
                     Text(if (message.pending) "🕓" else "✓", color = TextSecondary, fontSize = 11.sp)
@@ -507,12 +523,6 @@ private fun fieldColors() = TextFieldDefaults.colors(
     focusedIndicatorColor = Color.Transparent,
     unfocusedIndicatorColor = Color.Transparent,
 )
-
-internal fun formatTime(millis: Long): String {
-    if (millis <= 0L) return ""
-    val recent = System.currentTimeMillis() - millis < 24 * 3_600_000L
-    return SimpleDateFormat(if (recent) "HH:mm" else "dd/MM/yy", Locale.ITALY).format(Date(millis))
-}
 
 internal fun qrBitmap(text: String, size: Int): ImageBitmap {
     val matrix = QRCodeWriter().encode(

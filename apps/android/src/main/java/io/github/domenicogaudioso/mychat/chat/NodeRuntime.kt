@@ -60,6 +60,10 @@ data class NodeMessage(
     val mine: Boolean,
     val contentType: String = "TEXT",
     val mediaPath: String? = null,
+    /** Ora del messaggio (millisecondi); 0 se sconosciuta. */
+    val time: Long = 0L,
+    /** true finché un mio messaggio non è stato consegnato. */
+    val pending: Boolean = false,
 )
 data class NodeContact(val deviceId: String, val profile: String)
 data class LinkedComputer(val deviceId: String, val name: String, val linkedAt: Long, val connected: Boolean)
@@ -1132,6 +1136,9 @@ object NodeRuntime {
         val conversationId = thread?.let { privateConversationId(identity.deviceId, it.descriptor.deviceId) }
         val attachments = conversationId?.let { database.attachmentDao().forConversation(it) }
             .orEmpty().associateBy { it.messageId }
+        val pendingIds = conversationId?.let { id ->
+            database.outboxDao().allPending().filter { it.conversationId == id }.map { it.messageId }.toSet()
+        }.orEmpty()
         val messages = conversationId?.let { database.messageDao().forConversation(it) }.orEmpty()
             .sortedBy { it.declaredTimestamp }
             .map {
@@ -1147,11 +1154,11 @@ object NodeRuntime {
                 it.senderDeviceId == identity.deviceId,
                 it.contentType,
                 attachments[it.messageId]?.encryptedPath,
+                time = it.declaredTimestamp,
+                pending = it.messageId in pendingIds,
             )
         }
-        val pending = conversationId?.let { id ->
-            database.outboxDao().allPending().count { it.conversationId == id }
-        } ?: 0
+        val pending = pendingIds.size
         mutableState.value = mutableState.value.copy(
             messages = messages,
             pending = pending,

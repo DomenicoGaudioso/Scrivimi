@@ -93,7 +93,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "chatBox"
-            packageVersion = "1.0.0"
+            packageVersion = "1.0.1"
             description = "chatBox - chat privata P2P collegata al telefono"
             vendor = "Domenico Gaudioso"
             copyright = "AGPL-3.0"

@@ -78,7 +78,7 @@ Sfondo cosmico: NASA/ESA, Hubble Space Telescope, Arches Cluster. Icona: scatola
 
 ## Stato
 
-Release pubblica corrente: 0.4.1 (Android) e 1.0.0 (desktop). La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
+Release pubblica corrente: 0.4.2 (Android) e 1.0.1 (desktop). La pagina di invito è su [GitHub Pages](https://domenicogaudioso.github.io/Scrivimi/).
 
 ## Moduli
 

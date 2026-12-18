@@ -20,6 +20,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import io.github.domenicogaudioso.mychat.update.ReleaseInfo
 import io.github.domenicogaudioso.mychat.update.UpdateUiState
+import io.github.domenicogaudioso.mychat.link.ChatTime
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -249,5 +252,34 @@ class NodeChatKeyboardRobolectricTest {
         compose.onNodeWithText("Download: 50 MB").assertIsDisplayed()
         compose.onNodeWithTag("install_update_button").performClick()
         assertTrue(installRequested)
+    }
+
+    @Test
+    fun messagesShowTimeDeliveryAndDaySeparators() {
+        val now = System.currentTimeMillis()
+        // Le 21:47 di ieri: un orario diverso da quello dei messaggi di oggi.
+        val yesterday = java.time.LocalDate.now().minusDays(1).atTime(21, 47)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        compose.setContent {
+            MyChatTheme {
+                NodeChatContent(
+                    state = chatState(
+                        listOf(
+                            NodeMessage("1", "Anna", "ciao ieri", false, time = yesterday),
+                            NodeMessage("2", "Io", "ciao oggi", true, time = now),
+                            NodeMessage("3", "Io", "in viaggio", true, time = now, pending = true),
+                        ),
+                    ),
+                    onSend = {},
+                    backgroundAnimated = false,
+                )
+            }
+        }
+
+        compose.onNodeWithText("Ieri").assertIsDisplayed()
+        compose.onNodeWithText("Oggi").assertIsDisplayed()
+        compose.onAllNodesWithText(ChatTime.clock(now)).assertCountEquals(2)
+        compose.onNodeWithContentDescription("Consegnato").assertIsDisplayed()
+        compose.onNodeWithContentDescription("In attesa di consegna").assertIsDisplayed()
     }
 }
