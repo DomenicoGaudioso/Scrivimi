@@ -40,8 +40,11 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::Secret ANDROID_DEBUG_KEYSTORE mancante"; exit 1; fi
-          mkdir -p ~/.android
-          echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          ks="$RUNNER_TEMP/debug.keystore"
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > "$ks"
+          echo "CHATBOX_DEBUG_KEYSTORE=$ks" >> "$GITHUB_ENV"
+          echo "Impronte della chiave ricevuta:"
+          keytool -list -v -keystore "$ks" -storepass android | grep -E "Alias|SHA256:"
       - name: Build APK
         run: |
           for i in 1 2 3; do ./gradlew --no-daemon :apps:android:assembleDebug && exit 0; echo "Nuovo tentativo tra 60 s"; sleep 60; done

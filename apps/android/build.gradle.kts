@@ -29,6 +29,13 @@ android {
         )
     }
 
+    signingConfigs {
+        // In CI la chiave arriva da un secret: la indichiamo esplicitamente invece di affidarci a ~/.android.
+        getByName("debug") {
+            System.getenv("CHATBOX_DEBUG_KEYSTORE")?.takeIf { it.isNotBlank() }?.let { storeFile = file(it) }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
